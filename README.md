@@ -176,6 +176,7 @@ src/
 | Nomes repetidos | Aviso, sem bloquear | O documento pede "avisar"; avatar e cor ajudam a distinguir. |
 | Salas online | Anfitrião autoritário + Broadcast do Supabase, sem base de dados | Reutiliza o motor testado, zero lógica no servidor e o baralho fica escondido. Trocar de fornecedor é escrever outro `TransportFactory`. |
 | Entrar a meio | Quem chega com a partida a decorrer fica a ver e joga em primeiro na ronda seguinte, sem shots das rondas anteriores | Não mexe na ronda atual, o vencedor continua em último e ninguém ganha vantagem por chegar tarde. |
+| Frases do fim da ronda | Cada telemóvel mostra a sua (`src/i18n/roundPhrases.ts`), sem masculino nem feminino | A app não sabe com quem fala. Para juntar frases basta acrescentar linhas a essa lista. |
 | Reações | 😂 🔥 🥃 vão diretas a todos os telemóveis, sem passar pelo anfitrião nem ficar guardadas | São só animação: perder uma não estraga nada. |
 | Turno fechado online | Quem rebenta ou faz 7,5 toca em "Passar a vez" no seu telemóvel; o anfitrião pode saltar se a pessoa se distrair | Cada um vê o seu resultado sem a vez fugir debaixo do dedo. |
 | Navegação | Máquina de estados própria em vez de Expo Router | O fluxo é linear e não há links profundos; menos dependências. Fácil de migrar se o modo online o exigir. |

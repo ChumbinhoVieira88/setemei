@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { canStand, currentPlayerId, minToStand, nextIsWalkover, unseenCards } from '../game/engine';
+import { canStand, currentPlayerId, currentResult, minToStand, nextIsWalkover, unseenCards } from '../game/engine';
 import { bustProbability, formatHalves, handHalves, perfectProbability } from '../game/scoring';
 import type { Match } from '../game/types';
 import { formatPercent, joinNames } from '../i18n/pt';
+import { roundPhrase } from '../i18n/roundPhrases';
 import { onlineConfigured } from '../online/config';
 import { inviteLink, shareInvite } from '../online/invite';
 import { useOnline } from '../online/OnlineContext';
@@ -153,6 +154,7 @@ export function OnlineScreen() {
               <RoomBadge room={room} kind={online.transportKind} status={online.status} invite />
               <HostSilent />
               <NewcomersNote room={room} myId={myId} />
+              <MyVerdict match={room.match} myId={myId} />
             </>
           }
           newcomers={newcomersOf(room).filter((p) => p.connected)}
@@ -262,6 +264,19 @@ function InviteButton({ code }: { code: string }) {
         </Pressable>
       </Modal>
     </>
+  );
+}
+
+/** Fim da ronda: a frase de cada um, só no seu telemóvel. Com empate por resolver ainda não há veredicto. */
+function MyVerdict({ match, myId }: { match: Match; myId: string | null }) {
+  const result = currentResult(match);
+  const phrase = result && myId && !match.pendingTie ? roundPhrase(match.id, result, myId) : null;
+  if (!phrase) return null;
+  return (
+    <View style={[styles.verdict, phrase.won ? styles.verdictWon : styles.verdictLost]}>
+      <Text style={styles.verdictIcon}>{phrase.won ? '😮‍💨' : '🥃'.repeat(phrase.shots)}</Text>
+      <Text style={styles.verdictText}>{phrase.text}</Text>
+    </View>
   );
 }
 
@@ -512,6 +527,11 @@ const styles = StyleSheet.create({
   codeBig: { color: colors.goldBright, fontFamily: fonts.brand, fontSize: 64, fontWeight: '800', letterSpacing: 12 },
   codeHint: { color: colors.text, fontSize: 14 },
   localNote: { color: colors.gold, fontSize: 12, marginTop: 6, textAlign: 'center', paddingHorizontal: 12 },
+  verdict: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 10, padding: 16, borderRadius: radius.lg, borderWidth: 1.5 },
+  verdictWon: { backgroundColor: '#1D2E17', borderColor: colors.success },
+  verdictLost: { backgroundColor: '#2A0F15', borderColor: colors.bordeauxBright },
+  verdictIcon: { fontSize: 34 },
+  verdictText: { color: colors.text, fontFamily: fonts.brand, fontSize: 22, fontWeight: '800', flexShrink: 1 },
   newcomers: { paddingVertical: 6 },
   newcomersText: { color: colors.goldBright, fontSize: 14, textAlign: 'center' },
   inviteBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 20 },
