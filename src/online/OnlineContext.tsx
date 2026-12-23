@@ -12,6 +12,7 @@ import {
   type TurnAction,
   type WireMessage,
 } from './protocol';
+import { createReactionGate, type Reaction, type ReactionEmoji } from './reactions';
 import type { ConnectionStatus, Transport, TransportFactory } from './transport';
 import { onReturnToForeground } from './visibility';
 
@@ -48,6 +49,9 @@ interface OnlineApi {
   host: (event: HostEvent) => void;
   act: (action: TurnAction, turnKey: string) => void;
   leave: () => void;
+  react: (emoji: ReactionEmoji) => void;
+  /** Avisa de cada reação (minha ou dos outros). Devolve a função para deixar de ouvir. */
+  onReaction: (fn: (r: Reaction) => void) => () => void;
 }
 
 const Ctx = createContext<OnlineApi | null>(null);
@@ -107,6 +111,30 @@ export function OnlineProvider({ children, transport = defaultTransport }: { chi
 
   const send = useCallback((m: WireMessage) => transportRef.current?.send(m), []);
 
+  // --- Reações: fora do estado da sala, para não redesenhar a mesa a cada emoji ---
+  const reactionListeners = useRef(new Set<(r: Reaction) => void>());
+  const [acceptReaction] = useState(createReactionGate);
+  const showReaction = useCallback(
+    (r: Reaction) => {
+      if (!acceptReaction(r)) return false;
+      reactionListeners.current.forEach((fn) => fn(r));
+      return true;
+    },
+    [acceptReaction],
+  );
+  const onReaction = useCallback((fn: (r: Reaction) => void) => {
+    reactionListeners.current.add(fn);
+    return () => void reactionListeners.current.delete(fn);
+  }, []);
+  const react = useCallback(
+    (emoji: ReactionEmoji) => {
+      if (!identity) return;
+      const r = { clientId: identity.clientId, emoji };
+      if (showReaction(r)) send({ t: 'react', ...r });
+    },
+    [identity, send, showReaction],
+  );
+
   // --- Anfitrião ------------------------------------------------------------
   const host = useCallback(
     (event: HostEvent) => {
@@ -135,7 +163,9 @@ export function OnlineProvider({ children, transport = defaultTransport }: { chi
       (msg) => {
         const s = sessionRef.current;
         if (!s) return;
-        if (s.role === 'host') {
+        if (msg.t === 'react') {
+          showReaction({ clientId: msg.clientId, emoji: msg.emoji });
+        } else if (s.role === 'host') {
           if (msg.t === 'hello' || msg.t === 'act' || msg.t === 'bye') host(msg as ClientMessage);
         } else if (msg.t === 'state') {
           lastHeard = Date.now();
@@ -170,7 +200,7 @@ export function OnlineProvider({ children, transport = defaultTransport }: { chi
       t.close();
       if (transportRef.current === t) transportRef.current = null;
     };
-  }, [code, role, identity, transport, host, setSession, connection]);
+  }, [code, role, identity, transport, host, setSession, showReaction, connection]);
 
   // --- API ---------------------------------------------------------------------
   const createRoom = useCallback(
@@ -226,8 +256,10 @@ export function OnlineProvider({ children, transport = defaultTransport }: { chi
       host,
       act,
       leave,
+      react,
+      onReaction,
     }),
-    [identity, session, room, status, hostSilent, kind, createRoom, joinRoom, host, act, leave],
+    [identity, session, room, status, hostSilent, kind, createRoom, joinRoom, host, act, leave, react, onReaction],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

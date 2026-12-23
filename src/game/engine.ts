@@ -296,20 +296,31 @@ export function startTiebreak(match: Match, rng: Rng = Math.random): Match {
   return { ...match, round: tie.stages[0].double ? { ...round, double: true } : round };
 }
 
-/** Começa a ronda seguinte com a nova ordem (vencedor em último). */
 /** Probabilidade de uma ronda (a partir da 2.ª) ser dupla, quando a opção está ligada. */
 export const DOUBLE_CHANCE = 0.2;
 
-export function startNextRound(match: Match, rng: Rng = Math.random, doubleChance = 0): Match {
+/**
+ * Ordem da ronda seguinte a um resultado. Quem chegou entretanto joga primeiro:
+ * assim o vencedor continua em último e ninguém ganha vantagem por chegar tarde.
+ */
+export function upcomingOrder(result: RoundResult, newcomers: readonly string[] = []): string[] {
+  return [...newcomers, ...nextOrder(result.order, result.winners)];
+}
+
+/** Começa a ronda seguinte com a nova ordem (vencedor em último), já com quem chegou entretanto. */
+export function startNextRound(match: Match, rng: Rng = Math.random, doubleChance = 0, newcomers: Player[] = []): Match {
+  if (match.players.length + newcomers.length > MAX_PLAYERS) {
+    throw new GameRuleError(`O máximo é ${MAX_PLAYERS} jogadores.`);
+  }
   const recorded = recordResult(match);
   if (recorded.pendingTie) throw new GameRuleError('Há um empate por resolver: joga primeiro o desempate.');
   const result = recorded.history[recorded.history.length - 1];
   // A ordem base é a da ronda principal (o desempate só tem os empatados).
-  const order = nextOrder(result.order, result.winners);
+  const order = upcomingOrder(result, newcomers.map((p) => p.id));
   const round = createRound(match.round.number + 1, order, rng);
   // Nunca duas duplas seguidas: perde a graça e pesa demasiado.
   const double = doubleChance > 0 && !result.double && rng() < doubleChance;
-  return { ...recorded, round: double ? { ...round, double: true } : round };
+  return { ...recorded, players: [...recorded.players, ...newcomers], round: double ? { ...round, double: true } : round };
 }
 
 /** O resultado da ronda/desempate atual já foi registado? */
@@ -362,14 +373,14 @@ export function unseenCards(round: Pick<Round, 'hands'>): Card[] {
 
 /**
  * Derrotas por jogador = rondas jogadas − vitórias (rondas sem vencedor contam como derrota para todos).
- * É o contador de "shots": quem ganha a ronda não bebe.
+ * É o contador de "shots": quem ganha a ronda não bebe. Quem entrou a meio não paga as rondas em que não estava.
  */
 export function lossesByPlayer(match: Match): Record<string, number> {
   const wins = winsByPlayer(match);
   const losses: Record<string, number> = {};
   for (const p of match.players) losses[p.id] = 0;
   for (const r of match.history) {
-    for (const p of match.players) if (!r.winners.includes(p.id)) losses[p.id] += r.double ? 2 : 1;
+    for (const id of r.order) if (id in losses && !r.winners.includes(id)) losses[id] += r.double ? 2 : 1;
   }
   return losses;
 }

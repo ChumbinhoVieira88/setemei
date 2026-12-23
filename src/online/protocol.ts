@@ -8,6 +8,7 @@
  * e a ordem do baralho nunca sai do telemóvel do anfitrião.
  */
 import type { Match, Player } from '../game/types';
+import type { Reaction } from './reactions';
 
 /** Sem 0/O, 1/I/L: códigos fáceis de ditar em voz alta. */
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -73,7 +74,17 @@ export type HostMessage =
   | { t: 'state'; room: PublicRoom }
   | { t: 'reject'; clientId: string; reason: string };
 
-export type WireMessage = ClientMessage | HostMessage;
+/** De qualquer telemóvel para todos os outros, sem passar pelo anfitrião. */
+export type PeerMessage = { t: 'react' } & Reaction;
+
+export type WireMessage = ClientMessage | HostMessage | PeerMessage;
+
+/** Quem entrou com a partida a decorrer e ainda não joga: entra na ronda seguinte. */
+export function newcomersOf<P extends Player>(room: { players: P[]; match: Match | null }): P[] {
+  if (!room.match) return [];
+  const playing = new Set(room.match.players.map((p) => p.id));
+  return room.players.filter((p) => !playing.has(p.id));
+}
 
 /** Identifica um turno concreto: ações de turnos antigos (duplo toque, rede lenta) são ignoradas. */
 export function turnKeyOf(match: Match): string {
