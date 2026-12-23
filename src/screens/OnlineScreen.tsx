@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { canStand, currentPlayerId, currentResult, minToStand, nextIsWalkover, unseenCards } from '../game/engine';
+import { canStand, currentPlayerId, minToStand, nextIsWalkover, unseenCards } from '../game/engine';
 import { bustProbability, formatHalves, handHalves, perfectProbability } from '../game/scoring';
 import type { Match } from '../game/types';
 import { formatPercent, joinNames } from '../i18n/pt';
@@ -269,8 +269,7 @@ function InviteButton({ code }: { code: string }) {
 
 /** Fim da ronda: a frase de cada um, só no seu telemóvel. Com empate por resolver ainda não há veredicto. */
 function MyVerdict({ match, myId }: { match: Match; myId: string | null }) {
-  const result = currentResult(match);
-  const phrase = result && myId && !match.pendingTie ? roundPhrase(match.id, result, myId) : null;
+  const phrase = myId && !match.pendingTie ? roundPhrase(match, myId) : null;
   if (!phrase) return null;
   return (
     <View style={[styles.verdict, phrase.won ? styles.verdictWon : styles.verdictLost]}>
