@@ -210,16 +210,21 @@ describe('Resultados', () => {
 });
 
 describe('Ordem da ronda seguinte', () => {
-  it('o vencedor joga em último', () => {
-    expect(nextOrder(['a', 'b', 'c', 'd'], ['b'])).toEqual(['a', 'c', 'd', 'b']);
+  const seats = ['marcio', 'nono', 'bibi', 'guigui', 'mae'];
+
+  it('começa quem está a seguir a quem ganhou e dá a volta (exemplos do Márcio)', () => {
+    const second = nextOrder(seats, { order: seats, winners: ['bibi'] });
+    expect(second).toEqual(['guigui', 'mae', 'marcio', 'nono', 'bibi']);
+    expect(nextOrder(seats, { order: second, winners: ['marcio'] })).toEqual(['nono', 'bibi', 'guigui', 'mae', 'marcio']);
   });
 
-  it('empatados vão para o fim mantendo a ordem relativa', () => {
-    expect(nextOrder(['a', 'b', 'c', 'd'], ['c', 'a'])).toEqual(['b', 'd', 'a', 'c']);
+  it('se ganhar o último da roda, começa o primeiro', () => {
+    expect(nextOrder(seats, { order: seats, winners: ['mae'] })).toEqual(seats);
   });
 
-  it('sem vencedor mantém a ordem', () => {
-    expect(nextOrder(['a', 'b', 'c'], [])).toEqual(['a', 'b', 'c']);
+  it('sem vencedor começa a mesma pessoa', () => {
+    const order = ['guigui', 'mae', 'marcio', 'nono', 'bibi'];
+    expect(nextOrder(seats, { order, winners: [] })).toEqual(order);
   });
 
   it('startNextRound aplica a ordem, regista o histórico e baralha de novo', () => {

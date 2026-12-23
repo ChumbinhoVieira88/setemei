@@ -669,7 +669,9 @@ function kindFor(result: RoundResult, playerId: string): PhraseKind {
     const decisive = result.tiebreaks?.at(-1) ?? result;
     return decisive.ranking.find((e) => e.playerId === playerId)?.cards.length === 0 ? 'walkover' : 'won';
   }
-  if (result.ranking.find((e) => e.playerId === playerId)?.status === 'quit') return 'quit';
+  const status = result.ranking.find((e) => e.playerId === playerId)?.status;
+  if (status === 'quit') return 'quit';
+  if (status === 'away') return 'pause';
   if (result.water) return 'water';
   if (result.double) return 'double';
   return result.busted.includes(playerId) ? 'bust' : 'lost';
@@ -770,7 +772,7 @@ export function roundPhrase(match: PhraseMatch, playerId: string): { text: strin
   const shotsLost = result.water ? 0 : result.double ? 2 : 1;
   if (kind === 'quit') return { text: quitPhrase(match.id, playerId, result.number), won: false, shots: shotsLost };
   const won = kind === 'won' || kind === 'walkover';
-  const own = kind === 'water' ? null : groupPhrase(match, result, playerId, won);
+  const own = kind === 'water' || kind === 'pause' ? null : groupPhrase(match, result, playerId, won);
   if (own) return { text: own, won, shots: won ? 0 : shotsLost };
   const used = countBefore(match, result, playerId, [kind]);
   const total = roundPhrases[kind].length + madeiraPhrases[kind].length;

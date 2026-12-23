@@ -11,6 +11,7 @@ import {
   forfeit,
   GameRuleError,
   isRoundOver,
+  isTurnClosed,
   MAX_PLAYERS,
   MIN_PLAYERS,
   ordersBy,
@@ -25,10 +26,13 @@ import {
 import type { GroupPhrases, Match, Player } from '../game/types';
 import { cleanGroupPhrases } from '../i18n/groupPhrases';
 import { avatars, playerColors } from '../ui/theme';
-import { lineupOf, newcomersOf, orderTargets, turnKeyOf, type SeatWish, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
+import { decisionKeyOf, lineupOf, MOMENT_MS, newcomersOf, orderTargets, TURN_MS, turnKeyOf, type SeatWish, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
 
 /** Sem mensagens de um jogador durante este tempo, aparece como desligado. */
 export const PRESENCE_TIMEOUT_MS = 12_000;
+
+/** Folga para as jogadas de última hora chegarem pela rede e todos verem o 0. */
+export const TURN_GRACE_MS = 1000;
 
 export interface HostRoom {
   code: string;
@@ -41,12 +45,16 @@ export interface HostRoom {
   /** Quem o anfitrião expulsou: sem isto, o "sinal de vida" seguinte voltava a pô-lo na sala. */
   kicked?: string[];
   match: Match | null;
+  /** Desde quando se espera pela decisão atual. */
+  waitingSince?: number;
+  /** Até quando há frases em ecrã inteiro nos telemóveis: a contagem espera por elas. */
+  momentsUntil?: number;
   seq: number;
 }
 
 export type HostEvent =
   | ClientMessage
-  | { t: 'host:start'; orders?: boolean; teaseSlow?: boolean; phrases?: GroupPhrases }
+  | { t: 'host:start'; orders?: boolean; turnTimer?: boolean; phrases?: GroupPhrases }
   | { t: 'host:order'; to: string; nth: number }
   | { t: 'host:act'; action: 'draw' | 'stand' | 'advance' }
   | { t: 'host:seat'; want: SeatWish }
@@ -57,7 +65,9 @@ export type HostEvent =
   | { t: 'host:tiebreak' }
   | { t: 'host:close' }
   | { t: 'host:profile'; profile: Profile; plays: boolean }
-  | { t: 'host:tick' };
+  | { t: 'host:tick' }
+  /** Verifica o tempo da jogada. `restart`: este telemóvel esteve parado, a contagem recomeça. */
+  | { t: 'host:clock'; restart?: boolean };
 
 export interface HostResult {
   room: HostRoom;
@@ -70,9 +80,10 @@ export function createHostRoom(code: string, hostId: string, profile: Profile | 
   return { code, hostId, phase: 'lobby', players, secrets: {}, lastSeen: {}, match: null, seq: 1 };
 }
 
-export function toPublic(room: HostRoom): PublicRoom {
+export function toPublic(room: HostRoom, now: number = Date.now()): PublicRoom {
   const match = room.match ? { ...room.match, round: { ...room.match.round, deck: [] } } : null;
-  return { code: room.code, phase: room.phase, players: room.players, match, seq: room.seq };
+  const waiting = room.match?.turnTimer && room.phase === 'playing' && room.waitingSince !== undefined;
+  return { code: room.code, phase: room.phase, players: room.players, match, seq: room.seq, ...(waiting ? { waited: now - room.waitingSince! } : {}) };
 }
 
 function uniqueName(name: string, players: RoomPlayer[], selfId: string): string {
@@ -91,7 +102,7 @@ function removePlayer(room: HostRoom, id: string): HostRoom {
   return bump(room, { players: room.players.filter((p) => p.id !== id), secrets });
 }
 
-function toPlayer({ connected: _c, isHost: _h, seat: _s, quitRound: _q, ...player }: RoomPlayer): Player {
+function toPlayer({ connected: _c, isHost: _h, seat: _s, timedOut: _t, quitRound: _q, ...player }: RoomPlayer): Player {
   return player;
 }
 
@@ -121,7 +132,7 @@ function takeSeat(room: HostRoom, playerId: string, want: SeatWish, rng: Rng): H
   const me = room.players.find((p) => p.id === playerId);
   if (!m || !me || (room.phase !== 'playing' && room.phase !== 'results')) return room;
   if ((me.seat ?? 'play') === want || (me.seat === 'quit' && want === 'pause')) return room;
-  const { seat: _seat, ...active } = me;
+  const { seat: _seat, timedOut: _timedOut, ...active } = me;
   const next: RoomPlayer =
     want === 'play' ? active : want === 'pause' ? { ...active, seat: 'pause' } : { ...active, seat: 'quit', quitRound: m.round.number };
   const seated = bump(room, { players: room.players.map((p) => (p.id === playerId ? next : p)) });
@@ -146,6 +157,31 @@ function giveOrder(room: HostRoom, from: string, to: string, nth: number): HostR
   return bump(room, { match: { ...m, orders: [...(m.orders ?? []), { from, to, round: m.round.number }] } });
 }
 
+/** O tempo acabou: passa a vez e, se ainda estava a decidir, fica em pausa até querer voltar. */
+function timeOut(room: HostRoom, match: Match): HostRoom {
+  const { round } = match;
+  const id = currentPlayerId(round);
+  if (!id) return room;
+  // Já tinha rebentado ou feito 7,5: só faltava tocar em "Passar a vez".
+  if (isTurnClosed(round)) return settle(room, { ...match, round: advance(round) });
+  const players = room.players.map((p) => (p.id === id && p.seat !== 'quit' ? { ...p, seat: 'pause' as const, timedOut: true } : p));
+  const left = round.hands[id].length === 0 ? forfeit(round, id, 'away') : skipTurn(round);
+  return settle({ ...room, players }, { ...match, round: left });
+}
+
+/** Recomeça o tempo quando muda a decisão, dando lugar às frases em ecrã inteiro. */
+function withClock(before: HostRoom, room: HostRoom, now: number): HostRoom {
+  if (room === before || !room.match) return room;
+  const quits = room.players.filter((p) => p.quitRound !== before.players.find((b) => b.id === p.id)?.quitRound).length;
+  const orders = (room.match.orders?.length ?? 0) - (before.match?.orders?.length ?? 0);
+  const verdict = room.match.history.length > (before.match?.history.length ?? 0) ? 1 : 0;
+  const moments = quits + orders + verdict;
+  const momentsUntil = moments > 0 ? Math.max(now, room.momentsUntil ?? 0) + moments * MOMENT_MS : room.momentsUntil;
+  const next = decisionKeyOf(room) !== decisionKeyOf(before);
+  if (!next && moments === 0) return room;
+  return { ...room, momentsUntil, waitingSince: Math.max(next ? now : room.waitingSince ?? now, momentsUntil ?? 0) };
+}
+
 function withPresence(room: HostRoom, now: number): HostRoom {
   let changed = false;
   const players = room.players.map((p) => {
@@ -158,7 +194,8 @@ function withPresence(room: HostRoom, now: number): HostRoom {
 
 export function hostReducer(room: HostRoom, event: HostEvent, now: number = Date.now(), rng: Rng = Math.random): HostResult {
   try {
-    return reduce(room, event, now, rng);
+    const result = reduce(room, event, now, rng);
+    return { ...result, room: withClock(room, result.room, now) };
   } catch (e) {
     // Jogada inválida (ex.: carta pedida depois de rebentar): ignora em segurança.
     if (e instanceof GameRuleError) return { room };
@@ -274,7 +311,7 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
       const match: Match = {
         ...createMatch(players, order, rng, now),
         ...(event.orders ? { orders: [] } : {}),
-        ...(event.teaseSlow ? { teaseSlow: true } : {}),
+        ...(event.turnTimer ? { turnTimer: true } : {}),
         ...(event.phrases ? { groupPhrases: cleanGroupPhrases(event.phrases) } : {}),
       };
       return { room: bump(room, { phase: 'playing', match }) };
@@ -292,6 +329,12 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
 
     case 'host:close':
       return { room: bump(room, { phase: 'closed' }) };
+
+    case 'host:clock': {
+      if (room.phase !== 'playing' || !room.match?.turnTimer) return { room };
+      if (event.restart || room.waitingSince === undefined) return { room: bump(room, { waitingSince: now }) };
+      return { room: now - room.waitingSince >= TURN_MS + TURN_GRACE_MS ? timeOut(room, room.match) : room };
+    }
 
     case 'host:tick':
       return { room: withPresence(room, now) };

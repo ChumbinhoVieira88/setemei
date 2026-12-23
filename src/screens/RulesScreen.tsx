@@ -44,8 +44,12 @@ export function RulesScreen() {
 
       <SectionTitle>Ordem de jogo</SectionTitle>
       <Bullet>Na 1.ª ronda a ordem é sorteada ou escolhida por vocês.</Bullet>
-      <Bullet>Depois, quem ganha joga sempre em último na ronda seguinte.</Bullet>
-      <Bullet>Sem vencedor, a ordem mantém-se.</Bullet>
+      <Bullet>Os lugares ficam fixos, em roda. Começa sempre quem está a seguir a quem ganhou, por isso quem ganha joga em último.</Bullet>
+      <Bullet>Sem vencedor, começa a mesma pessoa. Quem volta de uma pausa retoma o seu lugar.</Bullet>
+
+      <SectionTitle>Tempo para jogar (nas salas)</SectionTitle>
+      <Bullet>Ao fim de 5 segundos sem jogar aparece uma contagem de 5 a 0. No 0, passa a vez e a pessoa fica em pausa até tocar em “Voltar ao jogo”.</Bullet>
+      <Bullet>Sem nenhuma carta, sai dessa ronda e perde-a. Com cartas, fica com os pontos que tem.</Bullet>
 
       <SectionTitle>Shots</SectionTitle>
       <Bullet>Quem ganha a ronda não bebe. Todos os outros bebem um shot.</Bullet>

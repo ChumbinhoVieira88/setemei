@@ -39,10 +39,10 @@ export function SettingsScreen() {
         onChange={(v) => set({ drinkOrders: v })}
       />
       <Toggle
-        label="Gozar com quem demora"
-        description="Ao fim de 20 segundos sem jogar, todos os telemóveis começam a gozar. Vale a partir da próxima partida."
-        value={s.teaseSlow}
-        onChange={(v) => set({ teaseSlow: v })}
+        label="Tempo para jogar"
+        description="Ao fim de 5 segundos sem jogar aparece uma contagem de 5 a 0. No 0, passa a vez e a pessoa fica em pausa até voltar. Vale a partir da próxima partida."
+        value={s.turnTimer}
+        onChange={(v) => set({ turnTimer: v })}
       />
       <Toggle
         label="Rondas da água"

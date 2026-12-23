@@ -7,7 +7,7 @@
  * Vantagens: zero lógica no servidor, o mesmo motor testado do modo local,
  * e a ordem do baralho nunca sai do telemóvel do anfitrião.
  */
-import { ordersLeft, roundPlayers } from '../game/engine';
+import { currentPlayerId, ordersLeft, roundPlayers } from '../game/engine';
 import type { Match, Player } from '../game/types';
 import type { Reaction } from './reactions';
 
@@ -46,6 +46,8 @@ export interface RoomPlayer extends Player {
   isHost: boolean;
   /** Fora das próximas rondas até querer voltar. Sem valor = a jogar. */
   seat?: 'pause' | 'quit';
+  /** Está em pausa porque deixou acabar o tempo. */
+  timedOut?: boolean;
   /** Ronda em que desistiu pela última vez: quando muda, todos os telemóveis gozam com a pessoa. */
   quitRound?: number;
 }
@@ -56,9 +58,17 @@ export interface PublicRoom {
   phase: RoomPhase;
   players: RoomPlayer[];
   match: Match | null;
+  /** Há quanto tempo (ms) se espera por esta jogada. Negativo: há frases em ecrã inteiro e a contagem ainda não começou. */
+  waited?: number;
   /** Número de sequência: os clientes ignoram estados mais antigos do que o último que viram. */
   seq: number;
 }
+
+/** Tempo para cada decisão. A contagem só se vê nos últimos segundos. */
+export const TURN_MS = 10_000;
+export const COUNTDOWN_MS = 5000;
+/** Tempo de cada frase em ecrã inteiro. */
+export const MOMENT_MS = 5000;
 
 export type TurnAction = 'draw' | 'stand' | 'advance';
 
@@ -114,6 +124,14 @@ export function newcomersOf<P extends Player>(room: { players: P[]; match: Match
   if (!room.match) return [];
   const playing = new Set(room.match.players.map((p) => p.id));
   return room.players.filter((p) => !playing.has(p.id));
+}
+
+/** Identifica uma decisão dentro do turno: muda a cada carta, e o tempo recomeça. */
+export function decisionKeyOf(room: { phase: RoomPhase; match: Match | null }): string | null {
+  if (room.phase !== 'playing' || !room.match) return null;
+  const { round } = room.match;
+  const id = currentPlayerId(round);
+  return id && `${turnKeyOf(room.match)}:${round.hands[id].length}:${round.status[id]}`;
 }
 
 /** Identifica um turno concreto: ações de turnos antigos (duplo toque, rede lenta) são ignoradas. */

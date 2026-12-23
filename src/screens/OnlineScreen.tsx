@@ -19,8 +19,8 @@ import { OrderDrink } from '../ui/components/OrderDrink';
 import { QRCode } from '../ui/components/QRCode';
 import { SeatControls, SeatNotes } from '../ui/components/Seats';
 import { ReactionBar, ReactionsOverlay } from '../ui/components/Reactions';
-import { SlowTurn } from '../ui/components/SlowTurn';
 import { ScoreMeter } from '../ui/components/ScoreMeter';
+import { TurnClock } from '../ui/components/TurnClock';
 import { DRAW_COOLDOWN_MS, Hand, ToBeat, Outcome, PlayersStrip, StatusPill, vibrate } from '../ui/components/table';
 import { colors, fonts, playerColors, radius } from '../ui/theme';
 import { ResultsView } from './ResultsScreen';
@@ -322,7 +322,7 @@ function Lobby({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost: bool
           <Button
             label={enough ? `Começar partida · ${room.players.length} jogadores` : 'À espera de jogadores…'}
             disabled={!enough}
-            onPress={() => online.host({ t: 'host:start', orders: settings.drinkOrders, teaseSlow: settings.teaseSlow, phrases: settings.groupPhrases })}
+            onPress={() => online.host({ t: 'host:start', orders: settings.drinkOrders, turnTimer: settings.turnTimer, phrases: settings.groupPhrases })}
           />
         ) : (
           <Text style={styles.waiting}>À espera que o anfitrião comece…</Text>
@@ -453,7 +453,7 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
         <Text style={styles.waiting}>
           {current ? (turnClosed ? `${current.name} está a ver o resultado…` : `${current.name} está a jogar…`) : ''}
         </Text>
-        {isHost && current && (
+        {isHost && current && !match.turnTimer && (
           <Button
             label={offline.has(current.id) ? `${current.name} perdeu a ligação · Saltar` : `Saltar ${current.name}`}
             variant={offline.has(current.id) ? 'danger' : 'ghost'}
@@ -465,13 +465,11 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
     );
   }
 
-  // Sem ligação ao anfitrião ou à pessoa não há culpa de quem está a jogar.
-  const slow = match.teaseSlow && current && !offline.has(current.id) && !online.hostSilent && (
-    <SlowTurn key={`${turnKey}:${hand.length}:${status}`} matchId={match.id} turnKey={turnKey} name={mine ? null : current.name} />
-  );
+  // Quem já rebentou ou fez 7,5 não está a decidir nada: a vez passa sozinha, sem contagem.
+  const clock = current && !turnClosed && !online.hostSilent && <TurnClock room={room} turnKey={turnKey} name={mine ? null : current.name} />;
 
   return (
-    <Screen scroll={false} footer={<>{slow}{footer}</>} overlay={<ReactionsOverlay players={room.players} />}>
+    <Screen scroll={false} footer={<>{clock}{footer}</>} overlay={<ReactionsOverlay players={room.players} />}>
       <View style={styles.headerRow}>
         <Pressable onPress={onLeave} hitSlop={10} accessibilityRole="button" accessibilityLabel="Sair da sala">
           <Text style={styles.headerLink}>‹ {isHost ? 'Fechar' : 'Sair'}</Text>
