@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-nativ
 
 import { useGame, type PenaltyStyle } from '../state/GameContext';
 import { Screen, SectionTitle } from '../ui/components/common';
+import { GroupPhrasesEditor } from '../ui/components/GroupPhrasesEditor';
 import { colors, radius } from '../ui/theme';
 
 export function SettingsScreen() {
@@ -29,6 +30,27 @@ export function SettingsScreen() {
       {Platform.OS !== 'web' && (
         <Toggle label="Vibração" description="Pequena vibração ao pedir carta, fazer 7,5 ou rebentar." value={s.haptics} onChange={(v) => set({ haptics: v })} />
       )}
+
+      <SectionTitle>Salas que crias</SectionTitle>
+      <Toggle
+        label="7,5 certos manda beber"
+        description="Quem faz 7,5 escolhe alguém para beber um shot. Vale a partir da próxima partida."
+        value={s.drinkOrders}
+        onChange={(v) => set({ drinkOrders: v })}
+      />
+      <Toggle
+        label="Gozar com quem demora"
+        description="Ao fim de 20 segundos sem jogar, todos os telemóveis começam a gozar. Vale a partir da próxima partida."
+        value={s.teaseSlow}
+        onChange={(v) => set({ teaseSlow: v })}
+      />
+      <Toggle
+        label="Rondas da água"
+        description="De vez em quando, ao acaso, quem perde bebe água em vez de um shot."
+        value={s.waterRounds}
+        onChange={(v) => set({ waterRounds: v })}
+      />
+      <GroupPhrasesEditor />
 
       <SectionTitle>Penalização (opcional)</SectionTitle>
       <Toggle

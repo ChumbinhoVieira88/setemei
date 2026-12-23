@@ -52,6 +52,7 @@ export function SeatNotes({ room, myId }: { room: PublicRoom; myId: string | nul
   const { match } = room;
   if (!match) return null;
   const me = room.players.find((p) => p.id === myId);
+  const nameOf = (id: string) => match.players.find((p) => p.id === id)?.name ?? '';
   const joining = joiningOf(room);
   const names = (list: RoomPlayer[]) => joinNames(list.filter((p) => p.id !== myId).map((p) => p.name));
   const entering = names(joining);
@@ -67,13 +68,16 @@ export function SeatNotes({ room, myId }: { room: PublicRoom; myId: string | nul
     entering && `Na próxima ronda ${joining.length - (joining.some((p) => p.id === myId) ? 1 : 0) > 1 ? 'entram' : 'entra'} ${entering}.`,
     paused && `⏸ Em pausa: ${paused}`,
     quitters && `🏳️ Fora do jogo: ${quitters}`,
+    ...(match.orders ?? [])
+      .filter((o) => o.round === match.round.number)
+      .map((o) => `🎯 Por ordem de ${nameOf(o.from)}, bebe: ${nameOf(o.to)}`),
   ].filter(Boolean);
   const taunted = me?.seat && !stillPlaying;
   if (lines.length === 0 && !taunted) return null;
   return (
     <View style={styles.notes}>
-      {lines.map((line) => (
-        <Text key={line as string} style={styles.note}>
+      {lines.map((line, i) => (
+        <Text key={i} style={styles.note}>
           {line}
         </Text>
       ))}

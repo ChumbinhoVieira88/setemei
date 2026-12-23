@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import type { Player } from '../../game/types';
-import { quitPhrase, roundPhrase } from '../../i18n/roundPhrases';
+import { orderPhrase, quitPhrase, roundPhrase } from '../../i18n/roundPhrases';
 import type { PublicRoom } from '../../online/protocol';
 import { useGame } from '../../state/GameContext';
 import { playSfx } from '../sfx';
@@ -15,17 +15,18 @@ const MOMENT_MS = 5000;
 
 type Moment =
   | { key: string; kind: 'loser'; player: Player; text: string }
-  | { key: string; kind: 'verdict'; won: boolean; shots: number; text: string };
+  | { key: string; kind: 'verdict'; won: boolean; shots: number; text: string }
+  | { key: string; kind: 'order'; player: Player; text: string };
 
 /**
- * Momentos em ecrã inteiro: quem desistiu (em todos os telemóveis) e a frase de cada um no
- * fim da ronda. Um de cada vez. Compara com o estado anterior da sala, por isso recarregar
+ * Momentos em ecrã inteiro: quem desistiu (em todos os telemóveis), a frase de cada um no
+ * fim da ronda e quem te mandou beber. Um de cada vez. Compara com o estado anterior da sala, por isso recarregar
  * a página não repete momentos antigos.
  */
 export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: string | null }) {
   const { state } = useGame();
   const [queue, setQueue] = useState<Moment[]>([]);
-  const seen = useRef<{ matchId: string; rounds: number; quits: Map<string, number | undefined> } | null>(null);
+  const seen = useRef<{ matchId: string; rounds: number; orders: number; quits: Map<string, number | undefined> } | null>(null);
 
   useEffect(() => {
     const match = room?.match;
@@ -34,7 +35,8 @@ export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: stri
       return;
     }
     const before = seen.current;
-    seen.current = { matchId: match.id, rounds: match.history.length, quits: new Map(room.players.map((p) => [p.id, p.quitRound])) };
+    const orders = match.orders ?? [];
+    seen.current = { matchId: match.id, rounds: match.history.length, orders: orders.length, quits: new Map(room.players.map((p) => [p.id, p.quitRound])) };
     if (!before || before.matchId !== match.id) return;
 
     const fresh: Moment[] = [];
@@ -42,6 +44,11 @@ export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: stri
       if (p.quitRound === undefined || p.quitRound === before.quits.get(p.id)) continue;
       fresh.push({ key: `quit:${p.id}:${p.quitRound}`, kind: 'loser', player: p, text: quitPhrase(match.id, p.id, p.quitRound) });
     }
+    orders.slice(before.orders).forEach(({ from, to }, i) => {
+      const player = match.players.find((p) => p.id === from);
+      const n = before.orders + i;
+      if (to === myId && player) fresh.push({ key: `order:${n}`, kind: 'order', player, text: orderPhrase(match.id, n) });
+    });
     if (match.history.length > before.rounds && myId) {
       const phrase = roundPhrase(match, myId);
       const quit = room.players.find((p) => p.id === myId)?.quitRound === match.round.number;
@@ -53,7 +60,7 @@ export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: stri
   const moment = queue[0];
   useEffect(() => {
     if (!moment) return;
-    if (moment.kind === 'loser') playSfx('bust', state.settings.sounds);
+    if (moment.kind !== 'verdict') playSfx('bust', state.settings.sounds);
     const t = setTimeout(() => setQueue((q) => q.slice(1)), MOMENT_MS);
     return () => clearTimeout(t);
     // Um temporizador por momento.
@@ -62,6 +69,10 @@ export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: stri
 
   if (!moment) return null;
   return <MomentView key={moment.key} moment={moment} confetti={state.settings.sounds} />;
+}
+
+export function verdictIcon({ won, shots }: { won: boolean; shots: number }): string {
+  return won ? '😮‍💨' : shots === 0 ? '💧' : '🥃'.repeat(shots);
 }
 
 function MomentView({ moment, confetti }: { moment: Moment; confetti: boolean }) {
@@ -104,9 +115,15 @@ function MomentView({ moment, confetti }: { moment: Moment; confetti: boolean })
             </Animated.Text>
             <Text style={styles.sub}>{moment.text}</Text>
           </>
+        ) : moment.kind === 'order' ? (
+          <>
+            <Avatar player={moment.player} size={110} />
+            <Text style={styles.phrase}>{moment.player.name} mandou-te beber! 🥃</Text>
+            <Text style={styles.sub}>{moment.text}</Text>
+          </>
         ) : (
           <>
-            <Text style={styles.icon}>{moment.won ? '😮‍💨' : '🥃'.repeat(moment.shots)}</Text>
+            <Text style={styles.icon}>{verdictIcon(moment)}</Text>
             <Text style={styles.phrase}>{moment.text}</Text>
           </>
         )}

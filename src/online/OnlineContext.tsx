@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { ordersBy } from '../game/engine';
 import { defaultTransport } from './config';
 import { createHostRoom, hostReducer, toPublic, type HostEvent, type HostRoom } from './host';
 import {
@@ -51,6 +52,8 @@ interface OnlineApi {
   act: (action: TurnAction, turnKey: string) => void;
   /** Pausar, desistir ou voltar ao jogo. */
   seat: (want: SeatWish) => void;
+  /** Mandar alguém beber, depois de fazer 7,5 certos. */
+  order: (to: string) => void;
   leave: () => void;
   react: (emoji: ReactionEmoji) => void;
   /** Avisa de cada reação (minha ou dos outros). Devolve a função para deixar de ouvir. */
@@ -169,7 +172,7 @@ export function OnlineProvider({ children, transport = defaultTransport }: { chi
         if (msg.t === 'react') {
           showReaction({ clientId: msg.clientId, emoji: msg.emoji });
         } else if (s.role === 'host') {
-          if (msg.t === 'hello' || msg.t === 'act' || msg.t === 'seat' || msg.t === 'bye') host(msg as ClientMessage);
+          if (msg.t === 'hello' || msg.t === 'act' || msg.t === 'seat' || msg.t === 'order' || msg.t === 'bye') host(msg as ClientMessage);
         } else if (msg.t === 'state') {
           lastHeard = Date.now();
           setHostSilent(false);
@@ -234,6 +237,17 @@ export function OnlineProvider({ children, transport = defaultTransport }: { chi
     [identity, host, send],
   );
 
+  const order = useCallback(
+    (to: string) => {
+      const s = sessionRef.current;
+      if (!s?.room?.match || !identity) return;
+      const nth = ordersBy(s.room.match, identity.clientId);
+      if (s.role === 'host') host({ t: 'host:order', to, nth });
+      else send({ t: 'order', clientId: identity.clientId, secret: identity.secret, to, nth });
+    },
+    [identity, host, send],
+  );
+
   const leave = useCallback(() => {
     const s = sessionRef.current;
     if (s?.role === 'host') host({ t: 'host:close' });
@@ -269,11 +283,12 @@ export function OnlineProvider({ children, transport = defaultTransport }: { chi
       host,
       act,
       seat,
+      order,
       leave,
       react,
       onReaction,
     }),
-    [identity, session, room, status, hostSilent, kind, createRoom, joinRoom, host, act, seat, leave, react, onReaction],
+    [identity, session, room, status, hostSilent, kind, createRoom, joinRoom, host, act, seat, order, leave, react, onReaction],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

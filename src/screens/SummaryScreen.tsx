@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 
 import { lossesByPlayer, matchStats, winsByPlayer } from '../game/engine';
@@ -8,6 +8,7 @@ import { useGame } from '../state/GameContext';
 import { Button } from '../ui/components/Button';
 import { Avatar, Screen, SectionTitle } from '../ui/components/common';
 import { Confetti } from '../ui/components/Confetti';
+import { nightOf, preparePoster, shareNight } from '../ui/nightPoster';
 import { playSfx } from '../ui/sfx';
 import { colors, fonts, radius } from '../ui/theme';
 
@@ -33,13 +34,13 @@ export function Scoreboard({ match }: { match: Match }) {
           <Text style={[styles.cell, styles.num]}>{shots[p.id]}</Text>
         </View>
       ))}
-      <Text style={styles.note}>🥃 = shots: 1 por cada ronda perdida (2 nas rondas duplas). Quem ganha não bebe.</Text>
+      <Text style={styles.note}>🥃 = shots: 1 por cada ronda perdida (2 nas rondas duplas, 0 nas da água){match.orders ? ', mais os que te mandaram beber' : ''}. Quem ganha não bebe.</Text>
     </View>
   );
 }
 
 /** Resumo do fim da partida. */
-export function SummaryView({ match, footer }: { match: Match; footer: React.ReactNode }) {
+export function SummaryView({ match, footer, quitters }: { match: Match; footer: React.ReactNode; /** Salas online: ids de quem desistiu. */ quitters?: string[] }) {
   const wins = winsByPlayer(match);
   const shots = lossesByPlayer(match);
   const maxWins = Math.max(0, ...Object.values(wins));
@@ -81,11 +82,34 @@ export function SummaryView({ match, footer }: { match: Match; footer: React.Rea
         </View>
       )}
 
+      <ShareNight match={match} quitters={quitters} />
+
       <NightStats match={match} />
 
       <SectionTitle>Placar final</SectionTitle>
       <Scoreboard match={match} />
     </Screen>
+  );
+}
+
+/** Imagem da noite, pronta a mandar para o grupo. */
+function ShareNight({ match, quitters }: { match: Match; quitters?: string[] }) {
+  const [night] = useState(() => nightOf(match, quitters));
+  const [poster, setPoster] = useState<File | null>(null);
+  const [result, setResult] = useState<'shared' | 'saved' | 'failed' | null>(null);
+  useEffect(() => {
+    preparePoster(night).then(setPoster);
+  }, [night]);
+  return (
+    <>
+      <Button
+        label={result === 'saved' ? 'Imagem guardada ✓' : '📸 Partilhar a noite'}
+        variant="secondary"
+        style={{ marginTop: 12 }}
+        onPress={() => shareNight(night, poster).then(setResult)}
+      />
+      {result === 'failed' && <Text style={styles.note}>Não consegui criar a imagem. Faz uma captura de ecrã.</Text>}
+    </>
   );
 }
 

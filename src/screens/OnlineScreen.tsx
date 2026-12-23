@@ -13,11 +13,13 @@ import { MIN_PLAYERS } from '../game/engine';
 import { lineupOf, turnKeyOf, type PublicRoom } from '../online/protocol';
 import { useGame } from '../state/GameContext';
 import { Button } from '../ui/components/Button';
-import { BigMoments } from '../ui/components/BigMoments';
+import { BigMoments, verdictIcon } from '../ui/components/BigMoments';
 import { Avatar, ConfirmDialog, Screen, SectionTitle } from '../ui/components/common';
+import { OrderDrink } from '../ui/components/OrderDrink';
 import { QRCode } from '../ui/components/QRCode';
 import { SeatControls, SeatNotes } from '../ui/components/Seats';
 import { ReactionBar, ReactionsOverlay } from '../ui/components/Reactions';
+import { SlowTurn } from '../ui/components/SlowTurn';
 import { ScoreMeter } from '../ui/components/ScoreMeter';
 import { DRAW_COOLDOWN_MS, Hand, ToBeat, Outcome, PlayersStrip, StatusPill, vibrate } from '../ui/components/table';
 import { colors, fonts, playerColors, radius } from '../ui/theme';
@@ -38,7 +40,7 @@ export function OnlineScreen() {
 }
 
 function OnlineRoom() {
-  const { dispatch } = useGame();
+  const { state, dispatch } = useGame();
   const online = useOnline();
   const { session, room, myId } = online;
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -133,7 +135,7 @@ function OnlineRoom() {
   // --- Sala fechada ---------------------------------------------------------
   if (room.phase === 'closed') {
     if (room.match && room.match.history.length > 0) {
-      return <SummaryView match={room.match} footer={<Button label="Voltar ao menu" onPress={leave} />} />;
+      return <SummaryView match={room.match} quitters={room.players.filter((p) => p.quitRound !== undefined).map((p) => p.id)} footer={<Button label="Voltar ao menu" onPress={leave} />} />;
     }
     return (
       <Screen scroll={false} contentStyle={styles.center} footer={<Button label="Voltar ao menu" onPress={leave} />}>
@@ -173,6 +175,7 @@ function OnlineRoom() {
           overlay={<ReactionsOverlay players={room.players} />}
           footer={
             <>
+              <OrderDrink room={room} myId={myId} />
               {inRoom && <ReactionBar />}
               <SeatControls room={room} myId={myId} />
               {isHost ? (
@@ -185,7 +188,7 @@ function OnlineRoom() {
                       label={lineupOf(room).length < MIN_PLAYERS ? 'Faltam jogadores' : 'Nova ronda'}
                       disabled={lineupOf(room).length < MIN_PLAYERS}
                       style={{ flex: 1.6 }}
-                      onPress={() => online.host({ t: 'host:nextRound' })}
+                      onPress={() => online.host({ t: 'host:nextRound', doubles: state.settings.doubleRounds, water: state.settings.waterRounds })}
                     />
                   )}
                 </View>
@@ -291,7 +294,7 @@ function MyVerdict({ match, myId }: { match: Match; myId: string | null }) {
   if (!phrase) return null;
   return (
     <View style={[styles.verdict, phrase.won ? styles.verdictWon : styles.verdictLost]}>
-      <Text style={styles.verdictIcon}>{phrase.won ? '😮‍💨' : '🥃'.repeat(phrase.shots)}</Text>
+      <Text style={styles.verdictIcon}>{verdictIcon(phrase)}</Text>
       <Text style={styles.verdictText}>{phrase.text}</Text>
     </View>
   );
@@ -306,6 +309,8 @@ function HostSilent() {
 
 function Lobby({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost: boolean; myId: string | null; onLeave: () => void }) {
   const online = useOnline();
+  const { state, dispatch } = useGame();
+  const { settings } = state;
   const enough = room.players.length >= MIN_PLAYERS;
   return (
     <Screen
@@ -317,7 +322,7 @@ function Lobby({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost: bool
           <Button
             label={enough ? `Começar partida · ${room.players.length} jogadores` : 'À espera de jogadores…'}
             disabled={!enough}
-            onPress={() => online.host({ t: 'host:start' })}
+            onPress={() => online.host({ t: 'host:start', orders: settings.drinkOrders, teaseSlow: settings.teaseSlow, phrases: settings.groupPhrases })}
           />
         ) : (
           <Text style={styles.waiting}>À espera que o anfitrião comece…</Text>
@@ -349,6 +354,9 @@ function Lobby({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost: bool
         </View>
       ))}
       <Text style={styles.muted}>A ordem da 1.ª ronda é sorteada quando a partida começa.</Text>
+      {isHost && (
+        <Button label="⚙️ Regras e frases do grupo" variant="ghost" compact onPress={() => dispatch({ type: 'OPEN_AUX', screen: 'settings' })} />
+      )}
     </Screen>
   );
 }
@@ -409,7 +417,10 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
   let footer: React.ReactNode = null;
   if (mine && turnClosed) {
     footer = (
-      <Outcome key={turnKey} status={status} halves={halves} settings={state.settings} nextPlayer={nextPlayer} autoWin={status === 'stood' && deckLeft.length > 0} onContinue={() => online.act('advance', turnKey)} />
+      <>
+        <OrderDrink room={room} myId={myId} />
+        <Outcome key={turnKey} status={status} halves={halves} settings={state.settings} nextPlayer={nextPlayer} autoWin={status === 'stood' && deckLeft.length > 0} onContinue={() => online.act('advance', turnKey)} />
+      </>
     );
   } else if (mine) {
     footer = (
@@ -436,6 +447,7 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
   } else {
     footer = (
       <View style={{ gap: 8 }}>
+        <OrderDrink room={room} myId={myId} />
         {room.players.some((p) => p.id === myId) && <ReactionBar />}
         <SeatControls room={room} myId={myId} />
         <Text style={styles.waiting}>
@@ -453,15 +465,20 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
     );
   }
 
+  // Sem ligação ao anfitrião ou à pessoa não há culpa de quem está a jogar.
+  const slow = match.teaseSlow && current && !offline.has(current.id) && !online.hostSilent && (
+    <SlowTurn key={`${turnKey}:${hand.length}:${status}`} matchId={match.id} turnKey={turnKey} name={mine ? null : current.name} />
+  );
+
   return (
-    <Screen scroll={false} footer={footer} overlay={<ReactionsOverlay players={room.players} />}>
+    <Screen scroll={false} footer={<>{slow}{footer}</>} overlay={<ReactionsOverlay players={room.players} />}>
       <View style={styles.headerRow}>
         <Pressable onPress={onLeave} hitSlop={10} accessibilityRole="button" accessibilityLabel="Sair da sala">
           <Text style={styles.headerLink}>‹ {isHost ? 'Fechar' : 'Sair'}</Text>
         </Pressable>
         <Text style={styles.roundTitle}>
           {round.tiebreak ? `Desempate${round.tiebreak > 1 ? ` ${round.tiebreak}` : ''}` : `Ronda ${round.number}`}
-          {round.double ? ' · 🥃🥃' : ''}
+          {round.double ? ' · 🥃🥃' : round.water ? ' · 💧 água' : ''}
         </Text>
         <InviteButton code={room.code} />
       </View>

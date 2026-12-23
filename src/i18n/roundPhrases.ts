@@ -615,9 +615,54 @@ export const roundPhrases = {
     'Já nasceram barbas nessa pausa.',
     'O jogo é de cartas, não é às escondidas.',
   ],
+  water: [
+    'Hoje bebes água. Não te habitues.',
+    'O teu fígado manda agradecer.',
+    'Água! Que desilusão, não é?',
+    'Perdeste, mas com hidratação.',
+    'Bebe água, que ainda há muita noite.',
+    'Um copo de água inteiro. Sem fazer cara feia.',
+    'Calma, não é vodka. É mesmo água.',
+    'A água é grátis. A vergonha também.',
+    'Até a perder tens de beber água. Que fase.',
+    'Intervalo para lavar a garganta.',
+    'Bebe devagar, que não tens prática com isto.',
+    'Água da torneira, à tua altura.',
+    'O teu corpo não vai reconhecer isto.',
+    'Perder a água é perder na mesma.',
+    'Amanhã vais agradecer este copo.',
+    'Uma derrota com zero calorias.',
+    'Rega-te, a ver se cresce algum jeito.',
+  ],
+  slow: [
+    'A carta não morde.',
+    'Estás a jogar ou a rezar?',
+    'É para hoje?',
+    'Pedes carta ou pedes ajuda?',
+    'O gelo já derreteu todo.',
+    'Isto é Sete e Meio, não é xadrez.',
+    'Queres ligar a um amigo?',
+    'Pensar não te vai salvar.',
+    'Já nasceu gente desde que é a tua vez.',
+    'Carrega num botão. Qualquer um.',
+    'As contas são até 7,5. Não é o IRS.',
+    'Acorda, que é a tua vez!',
+    'Esse cérebro está a carregar a 2%.',
+    'A mesa toda envelheceu um ano.',
+    'O copo já está à tua espera.',
+    'Medo de uma carta, que lindo.',
+    'Vai um café enquanto decides?',
+    'O resultado vai ser mau à mesma. Despacha-te.',
+    'Nem os CTT demoram tanto.',
+    'Se é para perder, ao menos perde depressa.',
+    'Alguém que veja se ainda respira.',
+    'Joga, que temos sede!',
+    'Estás à espera de quê, do Natal?',
+  ],
 } as const;
 
 export type PhraseKind = keyof typeof roundPhrases;
+type PhraseMatch = Pick<Match, 'id' | 'history' | 'groupPhrases'>;
 
 function kindFor(result: RoundResult, playerId: string): PhraseKind {
   if (result.winners.includes(playerId)) {
@@ -625,6 +670,7 @@ function kindFor(result: RoundResult, playerId: string): PhraseKind {
     return decisive.ranking.find((e) => e.playerId === playerId)?.cards.length === 0 ? 'walkover' : 'won';
   }
   if (result.ranking.find((e) => e.playerId === playerId)?.status === 'quit') return 'quit';
+  if (result.water) return 'water';
   if (result.double) return 'double';
   return result.busted.includes(playerId) ? 'bust' : 'lost';
 }
@@ -639,6 +685,61 @@ function rngFrom(seed: string): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Frases de quem fez 7,5 certos e escolheu a vítima. */
+export const orderPhrases = [
+  'Fez 7,5 certos e pensou logo em ti.',
+  'Podia ser qualquer pessoa. Foste tu.',
+  'Não é nada pessoal. É, é.',
+  'Bebe e guarda rancor.',
+  'Ordens são ordens. Copo ao alto!',
+  'Sete e meio de um lado, shot do outro.',
+  'A vingança fica para depois. O shot é agora.',
+  'Alguém nesta mesa gosta muito de ti.',
+  'Estepilha, calhou-te a ti!',
+  'Uma poncha com dedicatória.',
+  'Sem recurso, sem reclamação.',
+  'Agora decora bem esse nome.',
+] as const;
+
+export function orderPhrase(matchId: string, index: number): string {
+  const lap = Math.floor(index / orderPhrases.length);
+  return shuffle<string>(orderPhrases, rngFrom(`${matchId}:order:${lap}`))[index % orderPhrases.length];
+}
+
+/** Frases para quem demora a jogar: a mesma ordem em todos os telemóveis. */
+export function slowPhrases(matchId: string, turnKey: string): string[] {
+  return phraseOrder('slow', rngFrom(`${matchId}:slow:${turnKey}`));
+}
+
+/** De quantas em quantas frases sai uma do grupo. */
+const GROUP_EVERY = 3;
+/** Com poucas frases do grupo, espera pelo menos estas vezes até voltar à primeira. */
+const GROUP_MIN_LAP = 10;
+
+/** Frase do grupo para este resultado, ou null se é a vez de uma das do jogo. */
+function groupPhrase(match: PhraseMatch, result: RoundResult, playerId: string, won: boolean): string | null {
+  const own = match.groupPhrases?.[won ? 'won' : 'lost'] ?? [];
+  if (own.length === 0) return null;
+  const kinds: PhraseKind[] = won ? ['won', 'walkover'] : ['lost', 'bust', 'double'];
+  const turn = countBefore(match, result, playerId, kinds);
+  if (turn % GROUP_EVERY !== 0) return null;
+  const n = turn / GROUP_EVERY;
+  const lap = Math.max(own.length, GROUP_MIN_LAP);
+  return shuffle(own, rngFrom(`${match.id}:own:${won}:${Math.floor(n / lap)}`))[n % lap] ?? null;
+}
+
+/** Quantas vezes já aconteceu algo destes tipos, a toda a gente, antes deste resultado. */
+function countBefore(match: PhraseMatch, result: RoundResult, playerId: string, kinds: PhraseKind[]): number {
+  let count = 0;
+  for (const r of match.history) {
+    for (const id of r.order) {
+      if (r === result && id === playerId) return count;
+      if (kinds.includes(kindFor(r, id))) count++;
+    }
+  }
+  return count;
 }
 
 /** Todas as frases de um tipo baralhadas, uma madeirense e outra não, até acabarem as madeirenses. */
@@ -662,21 +763,17 @@ export function quitPhrase(matchId: string, playerId: string, round: number): st
  * as que já saíram a toda a gente. Como todos os telemóveis têm o mesmo histórico, chegam à
  * mesma conta sem trocar mensagens, e nenhuma frase se repete até a lista dar a volta.
  */
-export function roundPhrase(match: Pick<Match, 'id' | 'history'>, playerId: string): { text: string; won: boolean; shots: number } | null {
+export function roundPhrase(match: PhraseMatch, playerId: string): { text: string; won: boolean; shots: number } | null {
   const result = match.history.at(-1);
   if (!result?.order.includes(playerId)) return null;
   const kind = kindFor(result, playerId);
-  const shotsLost = result.double ? 2 : 1;
+  const shotsLost = result.water ? 0 : result.double ? 2 : 1;
   if (kind === 'quit') return { text: quitPhrase(match.id, playerId, result.number), won: false, shots: shotsLost };
-  let used = 0;
-  for (const r of match.history) {
-    for (const id of r.order) {
-      if (r === result && id === playerId) break;
-      if (kindFor(r, id) === kind) used++;
-    }
-  }
+  const won = kind === 'won' || kind === 'walkover';
+  const own = kind === 'water' ? null : groupPhrase(match, result, playerId, won);
+  if (own) return { text: own, won, shots: won ? 0 : shotsLost };
+  const used = countBefore(match, result, playerId, [kind]);
   const total = roundPhrases[kind].length + madeiraPhrases[kind].length;
   const order = phraseOrder(kind, rngFrom(`${match.id}:${kind}:${Math.floor(used / total)}`));
-  const won = kind === 'won' || kind === 'walkover';
   return { text: order[used % total], won, shots: won ? 0 : shotsLost };
 }
