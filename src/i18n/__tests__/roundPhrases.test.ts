@@ -19,27 +19,49 @@ const list = (kind: keyof typeof roundPhrases): readonly string[] => roundPhrase
 describe('frases do fim da ronda', () => {
   it('cada um recebe a frase do que lhe aconteceu', () => {
     const r = result(1);
-    expect(list('lost')).toContain(roundPhrase('m', r, 'a')!.text);
-    expect(list('bust')).toContain(roundPhrase('m', r, 'b')!.text);
-    expect(list('won')).toContain(roundPhrase('m', r, 'c')!.text);
-    expect([roundPhrase('m', r, 'a')!.shots, roundPhrase('m', r, 'c')!.shots]).toEqual([1, 0]);
+    expect(list('lost')).toContain(roundPhrase({ id: 'm', history: [r] }, 'a')!.text);
+    expect(list('bust')).toContain(roundPhrase({ id: 'm', history: [r] }, 'b')!.text);
+    expect(list('won')).toContain(roundPhrase({ id: 'm', history: [r] }, 'c')!.text);
+    expect([roundPhrase({ id: 'm', history: [r] }, 'a')!.shots, roundPhrase({ id: 'm', history: [r] }, 'c')!.shots]).toEqual([1, 0]);
   });
 
   it('ronda dupla vale 2 shots e quem ganha sem jogar tem frase própria', () => {
-    const double = roundPhrase('m', result(2, { double: true }), 'a')!;
+    const double = roundPhrase({ id: 'm', history: [result(2, { double: true })] }, 'a')!;
     expect(double.shots).toBe(2);
     expect(list('double')).toContain(double.text);
     const r = result(2);
     r.ranking[0] = { ...r.ranking[0], halves: 0, cards: [] };
-    expect(list('walkover')).toContain(roundPhrase('m', r, 'c')!.text);
+    expect(list('walkover')).toContain(roundPhrase({ id: 'm', history: [r] }, 'c')!.text);
   });
 
-  it('não muda na mesma ronda, não se repete na seguinte e ignora quem não jogou', () => {
-    for (let n = 1; n < 20; n++) {
-      const now = roundPhrase('m', result(n), 'a')!.text;
-      expect(roundPhrase('m', result(n), 'a')!.text).toBe(now);
-      expect(roundPhrase('m', result(n + 1), 'a')!.text).not.toBe(now);
+  it('não repete frases na mesma partida, nem entre jogadores, até a lista dar a volta', () => {
+    const history: RoundResult[] = [];
+    const seen: string[] = [];
+    for (let n = 1; n <= roundPhrases.bust.length; n++) {
+      history.push(result(n));
+      const texts = ['a', 'b', 'c'].map((id) => roundPhrase({ id: 'm', history }, id)!.text);
+      expect(['a', 'b', 'c'].map((id) => roundPhrase({ id: 'm', history }, id)!.text)).toEqual(texts);
+      seen.push(...texts);
     }
-    expect(roundPhrase('m', result(1), 'z')).toBeNull();
+    expect(new Set(seen).size).toBe(seen.length);
+    history.push(result(999));
+    expect(list('bust')).toContain(roundPhrase({ id: 'm', history }, 'b')!.text);
+  });
+
+  it('dois jogadores que perdem na mesma ronda recebem frases diferentes', () => {
+    const r = result(1, { busted: [] });
+    expect(roundPhrase({ id: 'm', history: [r] }, 'a')!.text).not.toBe(roundPhrase({ id: 'm', history: [r] }, 'b')!.text);
+  });
+
+  it('cada partida tem a sua ordem e quem não jogou a ronda não recebe frase', () => {
+    const first = Array.from({ length: 12 }, (_, i) => roundPhrase({ id: `m${i}`, history: [result(1)] }, 'a')!.text);
+    expect(new Set(first).size).toBeGreaterThan(6);
+    expect(roundPhrase({ id: 'm', history: [result(1)] }, 'z')).toBeNull();
+    expect(roundPhrase({ id: 'm', history: [] }, 'a')).toBeNull();
+  });
+
+  it('não há frases repetidas nas listas', () => {
+    const all = Object.values(roundPhrases).flat();
+    expect(new Set(all).size).toBe(all.length);
   });
 });

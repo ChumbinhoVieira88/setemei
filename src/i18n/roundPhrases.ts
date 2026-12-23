@@ -1,10 +1,12 @@
-import type { RoundResult } from '../game/types';
+import { shuffle } from '../game/deck';
+import type { Match, RoundResult } from '../game/types';
 
 /**
- * Frases do fim da ronda nas salas, uma para cada telemóvel.
- * Sem masculino/feminino, porque a app não sabe com quem está a falar.
+ * Frases do fim da ronda nas salas, uma para cada telemóvel. Para juntar mais, basta
+ * acrescentar linhas. Sem masculino/feminino, porque a app não sabe com quem está a falar.
  */
 export const roundPhrases = {
+  /** Perdeu sem rebentar. */
   lost: [
     'Bebe, sua desgraça!',
     'Bebe e não reclames.',
@@ -16,7 +18,98 @@ export const roundPhrases = {
     'Boa tentativa. Agora bebe.',
     'O fígado manda cumprimentos.',
     'Alguém tinha de perder. Obrigado pelo serviço.',
+    'Vai abaixo e sem caretas.',
+    'Mais um para a coleção.',
+    'O shot não se bebe sozinho.',
+    'Nem a tua avó jogava tão mal.',
+    'Se perder pagasse, já tinhas casa própria.',
+    'Estavas a jogar ou a decorar a mesa?',
+    'Engole o orgulho. E o shot.',
+    'Isto hoje não é o teu jogo. Nem ontem era.',
+    'Copo ao alto e dignidade ao chão.',
+    'Foi por pouco. Mentira, não foi.',
+    'O teu copo já te conhece pelo nome.',
+    'Bebe, que a vergonha passa.',
+    'As cartas não gostam de ti. O shot gosta.',
+    'Que jogada linda. Pena ter sido para perder.',
+    'Já pensaste em dedicar-te à sueca?',
+    'Quem perde bebe. Quem inventa também.',
+    'Chora depois, bebe agora.',
+    'Esse shot tem o teu nome escrito.',
+    'A sorte passou por aqui e mudou de passeio.',
+    'Perdeste com estilo. Mas perdeste.',
+    'Limpa as lágrimas e pega no copo.',
+    'O universo quer que bebas. Quem és tu para discutir?',
+    'Hidrata-te, que isto ainda vai a meio.',
+    'Um brinde à tua falta de pontaria!',
+    'Se fosse fácil, tu perdias na mesma.',
+    'Calma, ainda podes piorar.',
+    'A mesa agradece o teu sacrifício.',
+    'Bebe devagar, que ainda perdes a próxima.',
+    'Tens um dom. Não é para isto.',
+    'Parabéns! Ganhaste um shot.',
+    'O segundo lugar é só o primeiro a perder.',
+    'Vira o copo e a página.',
+    'Confiança tinhas. Faltou o resto.',
+    'Há dias maus. E depois há os teus.',
+    'Não foste tu, foi o jogo. Foste tu.',
+    'Shot primeiro, desculpas depois.',
+    'Diz adeus à tua coordenação motora.',
+    'Abre a boca e fecha os olhos.',
+    'Vá, que isto não se evapora.',
+    'Com amigos destes e cartas dessas, só bebendo.',
+    'A culpa é das cartas, claro. Bebe.',
+    'Tanta concentração para isto?',
+    'Sabias que também se pode ganhar?',
+    'O teu anjo da guarda foi à casa de banho.',
+    'O copo está cheio e a tua sorte vazia.',
+    'Podia ter sido pior. Não muito.',
+    'Isso é que é espírito de sacrifício!',
+    'Mostra ao copo quem manda. Às cartas já não vais a tempo.',
+    'A tua estratégia tem um nome: esperança.',
+    'Perdeste, mas ficas bem na fotografia.',
+    'Que pena. Bebe, sua desgraça!',
+    'Deixa cá ver… pois, bebes tu.',
+    'Hoje vais dormir como uma pedra.',
+    'A vingança fica para a próxima. O shot é já.',
+    'Não é castigo, é tradição.',
+    'Regras são regras. Goela abaixo!',
+    'Faz essa cara outra vez, mas com o copo.',
+    'O teu talento está muito bem escondido.',
+    'Isto não é perder, é beber com motivo.',
+    'Quem não sabe jogar aprende a beber.',
+    'O shot está frio, tal como a tua sorte.',
+    'Ainda te lembras de como é ganhar?',
+    'Nunca duvidei de ti. Sabia que perdias.',
+    'Aceita o destino. Ele vem num copo pequeno.',
+    'Alguém filme isto, por favor.',
+    'Respira fundo e despacha isso.',
+    'A tua mãe sabe que jogas assim?',
+    'Bebe pelo Benfica, pelo Porto ou pelo Sporting. Mas bebe.',
+    'Tens azar ao jogo. Ao amor, logo se vê.',
+    'Se era este o plano, correu lindamente.',
+    'O jogo acabou contigo. Acaba tu com o shot.',
+    'Bate palmas a quem ganhou. Com a mão livre.',
+    'Já que não levas a vitória, leva o copo.',
+    'Olha a mesa toda à tua espera.',
+    'Saiu-te a fava. E o shot.',
+    'Sem pressas. Tens três segundos.',
+    'Uma salva de palmas para o desastre!',
+    'Era só chegar perto dos 7,5. Era só isso.',
+    'Contas feitas: deves um shot à mesa.',
+    'Joga melhor ou compra mais garrafas.',
+    'Olha que carinha de quem vai beber.',
+    'O karma chegou e trouxe um copo.',
+    'Finge que é água.',
+    'Isto vai doer mais a ti do que a mim.',
+    'Que exibição! Podes repetir, mas a ganhar?',
+    'Fica a lição. E o shot.',
+    'Mais uma derrota para contar aos netos.',
+    'Deixaste a sorte em casa, foi?',
+    'Ninguém viu nada. Mentira, vimos todos.',
+    'Vá lá, com um sorriso.',
   ],
+  /** Passou dos 7,5. */
   bust: [
     'A ganância paga-se em shots.',
     'Só mais uma carta, não era? Bebe!',
@@ -24,13 +117,95 @@ export const roundPhrases = {
     'Sabes contar até 7,5? Bebe e treina.',
     'Pum! Bebe, sua desgraça!',
     'Ninguém te mandou pedir mais uma.',
+    'O limite era 7,5. Não era uma sugestão.',
+    'Ouviu-se o estoiro em Espanha.',
+    'Parar também era uma opção.',
+    'Foste com muita sede ao pote. Toma lá o copo.',
+    'Quem tudo quer, tudo bebe.',
+    'A calculadora do telemóvel é grátis.',
+    'Isso não foi coragem, foi falta de contas.',
+    'Rebentaste como um balão numa festa de anos.',
+    'Voaste perto do sol. Agora bebe.',
+    'O botão Parar também funciona, sabias?',
+    'Passaste o limite. Como sempre.',
+    'Houston, temos um problema. E um shot.',
+    'Que explosão! Até o baralho se assustou.',
+    'A matemática mandou-te um shot.',
+    'Tinhas tudo para parar. Menos juízo.',
+    'Era a última carta, dizias tu.',
+    'Arriscaste, rebentaste, bebeste.',
+    'Mais olhos que barriga. E agora mais copo.',
+    'Travões, conheces?',
+    'Um minuto de silêncio pela tua mão.',
+    'O risco estava no ecrã. Para enfeitar, claro.',
+    'Foste à procura de sarilhos e encontraste.',
+    'Boom! Serve-se um shot.',
+    'Nem os foguetes de São João rebentam assim.',
+    'A prudência ligou. Não atendeste.',
+    'Isto é o que acontece quando não se para.',
+    'Se a ganância fosse música, eras um festival.',
+    'Ias tão bem. Depois pediste carta.',
+    'Estavas a jogar ao 21?',
+    'Essa carta tinha cara de má ideia.',
+    'Excesso de pontos, excesso de confiança.',
+    'Passaste dos 7,5 e da vergonha.',
+    'Rebentaste em grande. Bebe em pequeno.',
+    'O baralho avisou. Tu é que não ouviste.',
+    'Foi bonito enquanto durou.',
+    'Querias o céu e saiu-te o copo.',
+    'Um clássico: pedir, rebentar, beber.',
+    'A tua mão foi pelos ares.',
+    'Ficar com pouco era chato. Isto é melhor?',
+    'Toda a gente viu isso a acontecer. Menos tu.',
+    'Pediste carta como quem pede sobremesa.',
+    'Mais valia teres ficado a dormir.',
+    'Contar pelos dedos também vale.',
+    'Atenção ao degrau. Já foste.',
+    'Quem não arrisca não bebe. Tu arriscaste.',
+    'Que coragem! Que disparate! Que shot!',
+    'Um dia aprendes a parar. Hoje bebes.',
+    'A carta certa era nenhuma.',
+    'Tu não jogas, tu detonas.',
+    'Pontuação alta demais. Problema de quem sonha.',
+    'Fizeste mais pontos do que devias. Parabéns?',
+    'Foi-se a mão, ficou o copo.',
+    'Instinto apurado: para o desastre.',
+    'Chamem os bombeiros e tragam o shot.',
   ],
+  /** Perdeu numa ronda dupla (2 shots). */
   double: [
     'Dois shots. Foi um prazer conhecer-te.',
     'Dose dupla, sua desgraça!',
     'Um por ti e outro pela tua figura.',
     'Dois! E nada de fingir que não viste.',
+    'Logo hoje, logo na dupla.',
+    'Um para cada mão. Bom equilíbrio!',
+    'Promoção: perdes uma, bebes duas.',
+    'Um para a sede, outro para a vergonha.',
+    'O segundo custa menos. Dizem.',
+    'Escolheste bem a ronda para perder.',
+    'Pede ajuda. Ou não, que são teus.',
+    'Esquerda, direita, goela abaixo.',
+    'Vieram dois. Não querias que um ficasse só.',
+    'Dois shots e uma história para contar.',
+    'Perder a dobrar é para quem sabe.',
+    'O teu fígado pediu a demissão.',
+    'Um agora e outro já a seguir. Já!',
+    'Leve dois, chore um.',
+    'Dupla derrota, dupla ternura.',
+    'Quando é para perder, perdes em grande.',
+    'Toma lá e toma lá outra vez.',
+    'O primeiro é pela derrota. O segundo também.',
+    'Dois copos vazios em três, dois…',
+    'A mesa inteira pensou o mesmo: antes tu do que eu.',
+    'Isto já não é um shot, é um conjunto.',
+    'Despede-te da noite. Foi bonita.',
+    'Hoje há bis!',
+    'Dois. Sim, leste bem. Dois.',
+    'Saiu-te a sorte grande, mas ao contrário.',
+    'A ronda valia a dobrar e tu também não ajudaste.',
   ],
+  /** Ganhou. */
   won: [
     'Safaste-te!',
     'Safaste-te desta. Não te habitues.',
@@ -39,11 +214,92 @@ export const roundPhrases = {
     'Pura sorte, mas conta.',
     'Fica a ver os outros beber.',
     'Copo cheio, consciência limpa.',
+    'Escapaste por entre os pingos do shot.',
+    'Ganhaste! Finge que foi estratégia.',
+    'Até um relógio parado acerta duas vezes por dia.',
+    'Guarda esse sorriso, que ainda te sai caro.',
+    'Os outros bebem. Tu brindas com ar.',
+    'Vitória! O teu fígado está a bater palmas.',
+    'Quem te viu e quem te vê!',
+    'Aproveita: jogas em último na próxima.',
+    'Safaste-te e nem coraste.',
+    'Mostraste como se faz. Desta vez.',
+    'A mesa odeia-te um bocadinho mais.',
+    'Hoje conduzes a conversa. Os outros já não conseguem.',
+    'Olha para eles a beber. Que maravilha.',
+    'Isso foi talento ou enganaste-te?',
+    'Ganhaste a ronda e uns quantos inimigos.',
+    'Sem shot para ti. Que noite tão saudável!',
+    'O baralho deve-te favores?',
+    'Respira. Já passou. Safaste-te.',
+    'Podes gabar-te durante um minuto.',
+    'Alguém reveja as câmaras, por favor.',
+    'Classe, frieza e uma sorte descarada.',
+    'Ganhar sabe melhor do que o shot.',
+    'Descansa o copo e afia a língua.',
+    'Isto sobe à cabeça mais depressa do que o álcool.',
+    'A coroa fica-te bem. Não te apegues.',
+    'Foste a pessoa menos má da mesa. Parabéns!',
+    'O copo olhou para ti e desistiu.',
+    'Que mão! Dá vontade de verificar as mangas.',
+    'Ganhaste com a cara de quem não percebeu como.',
+    'Hoje dormes com a dignidade intacta.',
+    'Um pequeno passo para ti, um grande shot para os outros.',
+    'Safaste-te com distinção.',
+    'Vai buscar pipocas. O espetáculo é deles.',
+    'Nada mau para quem joga ao calhas.',
+    'A sorte protege quem não sabe jogar.',
+    'Zero shots. Zero modéstia.',
+    'Eles bebem, tu narras.',
+    'Foi limpinho. Quase suspeito.',
+    'Escreve a data: ganhaste uma ronda.',
+    'Vitória tua, ressaca deles.',
+    'Não digas nada. Só sorri.',
+    'Acabaste de estragar a noite a alguém. Boa!',
+    'Tens a sorte toda. Partilha, vá.',
+    'Hoje a sobriedade fica-te bem.',
+    'O teu copo está a ganhar pó.',
+    'Safaste-te, mas estamos de olho em ti.',
+    'Ganhar assim devia ser proibido.',
+    'Quase parecia que sabias o que fazias.',
+    'Podes servir os outros, já que não bebes.',
+    'Isto merece uma dança da vitória.',
+    'A mesa quer recontagem.',
+    'Mais uma destas e mudamos de jogo.',
+    'Grande jogada! Não a tentes explicar.',
+    'Hoje és o pesadelo desta mesa.',
+    'Tira uma fotografia, que isto não dura.',
+    'Dá-lhes os sentimentos e segue.',
+    'O copo passou ao lado. Sente o vento.',
+    'Mereces um aplauso. De pé, se ainda conseguirem.',
+    'Que frieza! Traz gelo para os shots deles.',
+    'Safaste-te outra vez? Hum.',
+    'Chama-lhe talento, que nós chamamos-lhe outra coisa.',
+    'Ganhaste. Agora aguenta o mau perder dos outros.',
+    'Hoje a vida sorriu-te. Amanhã cobra.',
   ],
+  /** Ganhou sem jogar: os outros rebentaram todos. */
   walkover: [
     'Safaste-te sem mexer um dedo!',
     'Rebentaram todos por ti. Que amigos!',
     'Ganhar sem jogar: que descaramento.',
+    'O segredo é deixar os outros estragarem tudo.',
+    'Nem uma carta. Que eficiência!',
+    'Ficaste a ver e ganhaste. Vida santa.',
+    'Eles fizeram o trabalho todo ao contrário.',
+    'A melhor jogada foi não jogares.',
+    'Vitória de sofá.',
+    'Ganhaste por falta de comparência do juízo deles.',
+    'Trabalhar para quê?',
+    'Zero esforço, zero shots.',
+    'Chegaste, viste e nem precisaste de jogar.',
+    'Agradece-lhes. E depois ri-te.',
+    'Isto é que é ganhar a dormir.',
+    'Todos ao ar e tu a assistir.',
+    'A preguiça também ganha jogos.',
+    'O teu maior talento: ser o fim da fila.',
+    'Oferta da casa: uma vitória.',
+    'Não fizeste nada e fizeste-o muito bem.',
   ],
 } as const;
 
@@ -58,20 +314,39 @@ function kindFor(result: RoundResult, playerId: string): PhraseKind {
   return result.busted.includes(playerId) ? 'bust' : 'lost';
 }
 
-function hash(text: string): number {
-  let h = 7;
-  for (const ch of text) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
-  return h;
+/** Gerador pseudoaleatório (mulberry32) a partir de um texto: a mesma semente dá sempre a mesma ordem. */
+function rngFrom(seed: string): () => number {
+  let a = 7;
+  for (const ch of seed) a = (Math.imul(a, 31) + ch.codePointAt(0)!) | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /**
- * Frase desta ronda para um jogador, ou null se não a jogou. É sempre a mesma para a mesma
- * ronda (não muda quando o ecrã se atualiza) e nunca se repete em rondas seguidas.
+ * Frase da última ronda registada para um jogador, ou null se não a jogou.
+ *
+ * Cada partida baralha as listas à sua maneira e vai gastando as frases por ordem, contando
+ * as que já saíram a toda a gente. Como todos os telemóveis têm o mesmo histórico, chegam à
+ * mesma conta sem trocar mensagens, e nenhuma frase se repete até a lista dar a volta.
  */
-export function roundPhrase(matchId: string, result: RoundResult, playerId: string): { text: string; won: boolean; shots: number } | null {
-  if (!result.order.includes(playerId)) return null;
+export function roundPhrase(match: Pick<Match, 'id' | 'history'>, playerId: string): { text: string; won: boolean; shots: number } | null {
+  const result = match.history.at(-1);
+  if (!result?.order.includes(playerId)) return null;
   const kind = kindFor(result, playerId);
+  let used = 0;
+  for (const r of match.history) {
+    for (const id of r.order) {
+      if (r === result && id === playerId) break;
+      if (kindFor(r, id) === kind) used++;
+    }
+  }
   const list = roundPhrases[kind];
+  const lap = Math.floor(used / list.length);
+  const order = shuffle([...list], rngFrom(`${match.id}:${kind}:${lap}`));
   const won = kind === 'won' || kind === 'walkover';
-  return { text: list[(hash(matchId + playerId) + result.number) % list.length], won, shots: won ? 0 : result.double ? 2 : 1 };
+  return { text: order[used % list.length], won, shots: won ? 0 : result.double ? 2 : 1 };
 }
