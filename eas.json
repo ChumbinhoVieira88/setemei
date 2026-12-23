@@ -1,0 +1,14 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "local" },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://hnioadrehzgxkezieenf.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_MS6-d06uvBJD_0tfL81I5g_6GD5AcJ7"
+      }
+    },
+    "production": { "android": { "buildType": "app-bundle" } }
+  }
+}

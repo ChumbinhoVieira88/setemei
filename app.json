@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "Setemei",
+    "slug": "setemei",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#08180F",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "pt.setemei.app"
+    },
+    "android": {
+      "package": "pt.setemei.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#08180F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "name": "Setemei",
+      "themeColor": "#08180F",
+      "backgroundColor": "#08180F",
+      "lang": "pt-PT"
+    },
+    "plugins": [
+      "expo-audio"
+    ]
+  }
+}
