@@ -21,7 +21,9 @@ export function OnlineSetupScreen({ mode, invitedTo = '' }: { mode: 'create' | '
   const [colorIndex, setColorIndex] = useState(() => (fresh ? Math.floor(Math.random() * playerColors.length) : first.colorIndex));
   const [plays, setPlays] = useState(true);
   const [picking, setPicking] = useState(false);
-  const [code, setCode] = useState(invitedTo);
+  // Guarda o texto tal como foi escrito: corrigi-lo a cada tecla baralha os teclados Android ("qurf" dava "QQUQ").
+  const [typedCode, setTypedCode] = useState(invitedTo);
+  const code = normalizeRoomCode(typedCode);
 
   const profile = { name: name.trim(), avatar, colorIndex };
   const needsName = mode === 'join' || plays;
@@ -33,7 +35,9 @@ export function OnlineSetupScreen({ mode, invitedTo = '' }: { mode: 'create' | '
     dispatch({ type: 'SET_DRAFT', players: [{ ...first, name: profile.name, avatar, colorIndex }, ...state.draft.slice(1)] });
   };
 
+  const canSubmit = nameOk && codeOk && online.ready;
   const submit = () => {
+    if (!canSubmit) return;
     rememberProfile();
     if (mode === 'create') online.createRoom(plays ? profile : null);
     else online.joinRoom(code, profile);
@@ -50,7 +54,7 @@ export function OnlineSetupScreen({ mode, invitedTo = '' }: { mode: 'create' | '
       footer={
         <Button
           label={mode === 'create' ? 'Criar sala' : 'Entrar'}
-          disabled={!nameOk || !codeOk || !online.ready}
+          disabled={!canSubmit}
           onPress={submit}
         />
       }
@@ -68,8 +72,8 @@ export function OnlineSetupScreen({ mode, invitedTo = '' }: { mode: 'create' | '
         <>
           <SectionTitle>Código da sala</SectionTitle>
           <TextInput
-            value={code}
-            onChangeText={(t) => setCode(normalizeRoomCode(t))}
+            value={typedCode}
+            onChangeText={setTypedCode}
             placeholder="ABCD"
             placeholderTextColor={colors.feltLine}
             autoCapitalize="characters"
@@ -112,6 +116,8 @@ export function OnlineSetupScreen({ mode, invitedTo = '' }: { mode: 'create' | '
               placeholderTextColor={colors.textMuted}
               style={styles.input}
               autoCapitalize="words"
+              returnKeyType="go"
+              onSubmitEditing={submit}
               maxLength={18}
               accessibilityLabel="O teu nome"
               autoFocus={!!invitedTo && !name}
@@ -154,6 +160,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.brand,
     fontSize: 44,
     letterSpacing: 14,
+    textTransform: 'uppercase',
     textAlign: 'center',
     color: colors.goldBright,
     backgroundColor: colors.felt,
