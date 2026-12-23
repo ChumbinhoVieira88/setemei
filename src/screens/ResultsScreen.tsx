@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 
-import { currentResult, nextOrder } from '../game/engine';
+import { currentResult, upcomingOrder } from '../game/engine';
 import { formatHalves } from '../game/scoring';
 import type { Match, Player, RankingEntry } from '../game/types';
 import { joinNames } from '../i18n/pt';
@@ -57,12 +57,17 @@ export function ResultsView({
   onBack,
   backLabel = 'Menu',
   banner,
+  newcomers = [],
+  overlay,
 }: {
   match: Match;
   footer: React.ReactNode;
   onBack: () => void;
   backLabel?: string;
   banner?: React.ReactNode;
+  /** Salas online: quem chegou entretanto e entra na próxima ronda. */
+  newcomers?: Player[];
+  overlay?: React.ReactNode;
 }) {
   const { state } = useGame();
   const result = currentResult(match);
@@ -77,11 +82,11 @@ export function ResultsView({
 
   const tie = match.pendingTie ?? null;
   const level = result.tiebreak ?? 0;
-  const byId = new Map(match.players.map((p) => [p.id, p]));
+  const byId = new Map([...match.players, ...newcomers].map((p) => [p.id, p]));
   const winners = result.winners.map((id) => byId.get(id)!);
   const valid = result.ranking.filter((e) => e.status !== 'bust');
   const busted = result.ranking.filter((e) => e.status === 'bust');
-  const upcoming = nextOrder(result.order, result.winners);
+  const upcoming = upcomingOrder(result, newcomers.map((p) => p.id));
   const tiebreaks = result.tiebreaks ?? [];
   // Pontuação do vencedor: no último desempate, se houve.
   const decisive = tiebreaks.length > 0 ? tiebreaks[tiebreaks.length - 1] : result;
@@ -98,7 +103,12 @@ export function ResultsView({
       onBack={onBack}
       backLabel={backLabel}
       footer={footer}
-      overlay={celebrate && state.settings.sounds ? <Confetti key={resultKey} /> : null}
+      overlay={
+        <>
+          {celebrate && state.settings.sounds ? <Confetti key={resultKey} /> : null}
+          {overlay}
+        </>
+      }
     >
       {banner}
       {result.double && (

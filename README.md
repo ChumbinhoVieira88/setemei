@@ -47,7 +47,7 @@ React Native + Expo + TypeScript. As salas online usam o Supabase Realtime (plan
 - **Convite**: o lobby mostra um QR code e um botão para enviar o link (`…/?sala=QURF`), que abre a versão web com o código já preenchido.
 - Se um telemóvel minimizar o browser, religa-se ao voltar. Enquanto o anfitrião estiver fora, os jogadores veem um aviso.
 
-**Se as salas deixarem de ligar**: os projetos gratuitos do Supabase são pausados com pouca atividade na base de dados, e as salas não a usam. Reativa-se no painel do Supabase com *Resume project*. Confirma isto antes de uma noite de jogo.
+**Se as salas deixarem de ligar**: os projetos gratuitos do Supabase são pausados com pouca atividade na base de dados, e as salas não a usam. Reativa-se no painel do Supabase com *Resume project*. Para o evitar, `.github/workflows/supabase-ativo.yml` faz uma leitura à base de dados quatro vezes por dia; se falhar, o GitHub avisa por email. O GitHub desliga tarefas agendadas em repositórios públicos sem alterações há 60 dias: nesse caso, volta a ligá-la no separador Actions.
 
 **Configuração.** Os dados do projeto Supabase estão em `.env` (ver `.env.example`):
 
@@ -143,6 +143,7 @@ src/
     host.ts        Lógica pura do anfitrião: entrar, jogar, expulsar, saltar, presença
     transport.ts   Interface de rede + transporte local (BroadcastChannel) e em memória
     supabaseTransport.ts  Supabase Realtime Broadcast
+    reactions.ts   Reações rápidas
     invite.ts      Link de convite (QR code) e partilha
     visibility.ts  Regresso ao primeiro plano (religar)
     OnlineContext.tsx     Sessão (anfitrião ou jogador), heartbeat e persistência
@@ -174,7 +175,8 @@ src/
 | Máximo de jogadores | 10 (`MAX_PLAYERS` em `engine.ts`) | Com 40 cartas, mais do que isso aumenta o risco de esgotar o baralho. |
 | Nomes repetidos | Aviso, sem bloquear | O documento pede "avisar"; avatar e cor ajudam a distinguir. |
 | Salas online | Anfitrião autoritário + Broadcast do Supabase, sem base de dados | Reutiliza o motor testado, zero lógica no servidor e o baralho fica escondido. Trocar de fornecedor é escrever outro `TransportFactory`. |
-| Entrar a meio | Não é possível entrar depois de a partida começar | Mexer na ordem a meio de uma ronda complica as regras; quem chega espera pela próxima partida. |
+| Entrar a meio | Quem chega com a partida a decorrer fica a ver e joga em primeiro na ronda seguinte, sem shots das rondas anteriores | Não mexe na ronda atual, o vencedor continua em último e ninguém ganha vantagem por chegar tarde. |
+| Reações | 😂 🔥 🥃 vão diretas a todos os telemóveis, sem passar pelo anfitrião nem ficar guardadas | São só animação: perder uma não estraga nada. |
 | Turno fechado online | Quem rebenta ou faz 7,5 toca em "Passar a vez" no seu telemóvel; o anfitrião pode saltar se a pessoa se distrair | Cada um vê o seu resultado sem a vez fugir debaixo do dedo. |
 | Navegação | Máquina de estados própria em vez de Expo Router | O fluxo é linear e não há links profundos; menos dependências. Fácil de migrar se o modo online o exigir. |
 | Arranque | Abre sempre no menu, com "Continuar partida" se houver uma guardada | Evita cair a meio de um turno sem contexto. |

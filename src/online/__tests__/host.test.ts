@@ -1,8 +1,9 @@
 import { makeCard, seededRng } from '../../game/deck';
-import { currentPlayerId } from '../../game/engine';
+import { currentPlayerId, lossesByPlayer } from '../../game/engine';
 import type { Card } from '../../game/types';
 import { createHostRoom, hostReducer, PRESENCE_TIMEOUT_MS, toPublic, type HostEvent, type HostRoom } from '../host';
-import { generateRoomCode, isValidRoomCode, normalizeRoomCode, turnKeyOf, type Profile } from '../protocol';
+import { generateRoomCode, isValidRoomCode, newcomersOf, normalizeRoomCode, turnKeyOf, type Profile } from '../protocol';
+import { createReactionGate } from '../reactions';
 
 const prof = (name: string): Profile => ({ name, avatar: '🦊', colorIndex: 0 });
 const hello = (id: string, name: string, secret = `s-${id}`): HostEvent => ({ t: 'hello', clientId: id, secret, profile: prof(name) });
@@ -49,10 +50,8 @@ describe('Lobby', () => {
     expect(new Set(r.players.map((p) => p.colorIndex)).size).toBe(3);
   });
 
-  it('recusa quem entra depois de a partida começar ou com a sala cheia', () => {
-    let r = run(createHostRoom('ABCD', 'h', prof('H')), hello('a', 'A'), { t: 'host:start' });
-    expect(hostReducer(r, hello('z', 'Z')).reject?.reason).toMatch(/começou/);
-    r = createHostRoom('ABCD', 'h', null);
+  it('recusa quem entra com a sala cheia', () => {
+    let r = createHostRoom('ABCD', 'h', null);
     for (let i = 0; i < 10; i++) r = run(r, hello(`p${i}`, `P${i}`));
     expect(hostReducer(r, hello('x', 'X')).reject?.reason).toMatch(/cheia/);
   });
@@ -68,6 +67,82 @@ describe('Lobby', () => {
     expect(r.phase).toBe('lobby');
     r = run(r, hello('b', 'B'), { t: 'host:start' });
     expect(r.phase).toBe('playing');
+  });
+
+  it('quem foi expulso não volta a entrar com o "ping" seguinte', () => {
+    const r = run(createHostRoom('ABCD', 'h', prof('H')), hello('a', 'A'), { t: 'host:kick', clientId: 'a' });
+    const again = hostReducer(r, hello('a', 'A'));
+    expect(again.room.players.map((p) => p.id)).toEqual(['h']);
+    expect(again.reject?.reason).toMatch(/tirou-te/);
+  });
+});
+
+describe('Entrar a meio da partida', () => {
+  /** Ronda 1 entre h e a, em que ganha quem joga em último; z chega a meio. */
+  function lateJoin() {
+    let r = run(createHostRoom('ABCD', 'h', prof('H')), hello('a', 'A'), { t: 'host:start' });
+    const before = r.match!.round;
+    r = run(r, hello('z', 'Z'));
+    return { r, before };
+  }
+  const finish = (r: HostRoom) => {
+    // Todos saltados ficam a 0: dá empate.
+    while (r.phase === 'playing') r = run(r, { t: 'host:skip' });
+    return r;
+  };
+
+  it('entra na sala sem mexer na ronda que está a decorrer', () => {
+    const { r, before } = lateJoin();
+    expect(r.players.map((p) => p.id)).toEqual(['h', 'a', 'z']);
+    expect(r.match!.round).toBe(before);
+    expect(r.match!.players).toHaveLength(2);
+    expect(newcomersOf(r).map((p) => p.id)).toEqual(['z']);
+  });
+
+  it('joga em primeiro na ronda seguinte, com o vencedor em último e sem shots atrasados', () => {
+    let { r } = lateJoin();
+    const [first, second] = r.match!.round.order;
+    // O primeiro rebenta (7 + 7): o segundo ganha sem jogar.
+    r = rig(r, [makeCard('7', 'copas'), makeCard('7', 'paus')]);
+    const play = (action: 'draw' | 'advance'): HostEvent => (first === 'h' ? { t: 'host:act', action } : act(r, first, action));
+    r = run(r, play('draw'), play('draw'), play('advance'));
+    expect(r.phase).toBe('results');
+    r = run(r, { t: 'host:nextRound' });
+    expect(r.match!.round.order).toEqual(['z', first, second]);
+    expect(newcomersOf(r)).toEqual([]);
+    expect(lossesByPlayer(r.match!)).toMatchObject({ [first]: 1, [second]: 0, z: 0 });
+  });
+
+  it('não entra no desempate de uma ronda em que não esteve', () => {
+    const { r } = lateJoin();
+    const tied = finish(r);
+    expect(tied.match!.pendingTie).toBeTruthy();
+    expect(run(tied, { t: 'host:tiebreak' }).match!.round.order).not.toContain('z');
+  });
+
+  it('se desistir antes de jogar sai da sala; se perder a ligação fica à espera', () => {
+    const { r } = lateJoin();
+    expect(run(r, { t: 'bye', clientId: 'z', secret: 's-z' }).players.map((p) => p.id)).toEqual(['h', 'a']);
+    const gone = hostReducer({ ...r, lastSeen: { a: 50_000, z: 0 } }, { t: 'host:tick' }, 50_000).room;
+    expect(newcomersOf(gone)[0].connected).toBe(false);
+  });
+
+  it('respeita o máximo de jogadores', () => {
+    let r = createHostRoom('ABCD', 'h', null);
+    for (let i = 0; i < 10; i++) r = run(r, hello(`p${i}`, `P${i}`));
+    r = run(r, { t: 'host:start' });
+    expect(hostReducer(r, hello('x', 'X')).reject?.reason).toMatch(/cheia/);
+  });
+});
+
+describe('Reações', () => {
+  it('só aceita emojis da lista e trava quem carrega sem parar', () => {
+    const accept = createReactionGate();
+    expect(accept({ clientId: 'a', emoji: '🔥' }, 1000)).toBe(true);
+    expect(accept({ clientId: 'a', emoji: '😂' }, 1100)).toBe(false);
+    expect(accept({ clientId: 'b', emoji: '😂' }, 1100)).toBe(true);
+    expect(accept({ clientId: 'a', emoji: '😂' }, 1600)).toBe(true);
+    expect(accept({ clientId: 'c', emoji: 'xxx' as never }, 1000)).toBe(false);
   });
 });
 

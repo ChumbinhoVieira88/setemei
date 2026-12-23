@@ -19,9 +19,9 @@ import {
   startNextRound,
   startTiebreak,
 } from '../game/engine';
-import type { Match } from '../game/types';
+import type { Match, Player } from '../game/types';
 import { avatars, playerColors } from '../ui/theme';
-import { turnKeyOf, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
+import { newcomersOf, turnKeyOf, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
 
 /** Sem mensagens de um jogador durante este tempo, aparece como desligado. */
 export const PRESENCE_TIMEOUT_MS = 12_000;
@@ -34,6 +34,8 @@ export interface HostRoom {
   /** Segredo de cada jogador: impede que alguém jogue em nome de outro. Nunca é difundido. */
   secrets: Record<string, string>;
   lastSeen: Record<string, number>;
+  /** Quem o anfitrião expulsou: sem isto, o "sinal de vida" seguinte voltava a pô-lo na sala. */
+  kicked?: string[];
   match: Match | null;
   seq: number;
 }
@@ -74,6 +76,16 @@ function uniqueName(name: string, players: RoomPlayer[], selfId: string): string
     const candidate = `${base.slice(0, 15)} ${n}`;
     if (!taken.has(candidate.toLocaleLowerCase('pt-PT'))) return candidate;
   }
+}
+
+/** Tira da sala alguém que ainda não está a jogar. */
+function removePlayer(room: HostRoom, id: string): HostRoom {
+  const { [id]: _s, ...secrets } = room.secrets;
+  return bump(room, { players: room.players.filter((p) => p.id !== id), secrets });
+}
+
+function toPlayer({ connected: _c, isHost: _h, ...player }: RoomPlayer): Player {
+  return player;
 }
 
 function bump(room: HostRoom, patch: Partial<HostRoom>): HostRoom {
@@ -138,7 +150,7 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
         const changed = players !== room.players;
         return { room: changed ? bump(room, { players, lastSeen }) : { ...room, lastSeen } };
       }
-      if (room.phase !== 'lobby') return { room, reject: { clientId: event.clientId, reason: 'A partida já começou.' } };
+      if (room.kicked?.includes(event.clientId)) return { room, reject: { clientId: event.clientId, reason: 'O anfitrião tirou-te da sala.' } };
       if (room.players.length >= MAX_PLAYERS) return { room, reject: { clientId: event.clientId, reason: 'A sala está cheia.' } };
       if (!event.profile.name.trim()) return { room, reject: { clientId: event.clientId, reason: 'Escreve o teu nome.' } };
       // Telemóveis novos trazem todos o mesmo avatar/cor: o anfitrião troca para um livre.
@@ -166,10 +178,8 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
 
     case 'bye': {
       if (!room.players.some((p) => p.id === event.clientId)) return { room };
-      if (room.phase === 'lobby') {
-        const { [event.clientId]: _s, ...secrets } = room.secrets;
-        return { room: bump(room, { players: room.players.filter((p) => p.id !== event.clientId), secrets }) };
-      }
+      const waiting = room.phase === 'lobby' || newcomersOf(room).some((p) => p.id === event.clientId);
+      if (waiting) return { room: removePlayer(room, event.clientId) };
       const players = room.players.map((p) => (p.id === event.clientId ? { ...p, connected: false } : p));
       return { room: bump(room, { players, lastSeen: { ...room.lastSeen, [event.clientId]: 0 } }) };
     }
@@ -203,21 +213,22 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
 
     case 'host:kick': {
       if (room.phase !== 'lobby' || event.clientId === room.hostId) return { room };
-      const { [event.clientId]: _s, ...secrets } = room.secrets;
-      return { room: bump(room, { players: room.players.filter((p) => p.id !== event.clientId), secrets }) };
+      return { room: { ...removePlayer(room, event.clientId), kicked: [...(room.kicked ?? []), event.clientId] } };
     }
 
     case 'host:start': {
       if (room.phase !== 'lobby') return { room };
       if (room.players.length < MIN_PLAYERS) return { room };
-      const players = room.players.map(({ connected: _c, isHost: _h, ...p }) => p);
+      const players = room.players.map(toPlayer);
       const order = shuffle(players.map((p) => p.id), rng);
       return { room: bump(room, { phase: 'playing', match: createMatch(players, order, rng, now) }) };
     }
 
     case 'host:nextRound': {
       if (room.phase !== 'results' || !room.match) return { room };
-      return { room: bump(room, { phase: 'playing', match: startNextRound(room.match, rng, DOUBLE_CHANCE) }) };
+      // Quem perdeu a ligação antes de jogar fica à espera, para não atrasar a mesa.
+      const newcomers = newcomersOf(room).filter((p) => p.connected).map(toPlayer);
+      return { room: bump(room, { phase: 'playing', match: startNextRound(room.match, rng, DOUBLE_CHANCE, newcomers) }) };
     }
 
     case 'host:tiebreak': {

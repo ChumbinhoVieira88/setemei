@@ -1,19 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { canStand, currentPlayerId, minToStand, nextIsWalkover, unseenCards } from '../game/engine';
 import { bustProbability, formatHalves, handHalves, perfectProbability } from '../game/scoring';
 import type { Match } from '../game/types';
-import { formatPercent } from '../i18n/pt';
+import { formatPercent, joinNames } from '../i18n/pt';
 import { onlineConfigured } from '../online/config';
 import { inviteLink, shareInvite } from '../online/invite';
 import { useOnline } from '../online/OnlineContext';
 import { MIN_PLAYERS } from '../game/engine';
-import { turnKeyOf, type PublicRoom } from '../online/protocol';
+import { newcomersOf, turnKeyOf, type PublicRoom } from '../online/protocol';
 import { useGame } from '../state/GameContext';
 import { Button } from '../ui/components/Button';
 import { Avatar, ConfirmDialog, Screen, SectionTitle } from '../ui/components/common';
 import { QRCode } from '../ui/components/QRCode';
+import { ReactionBar, ReactionsOverlay } from '../ui/components/Reactions';
 import { ScoreMeter } from '../ui/components/ScoreMeter';
 import { DRAW_COOLDOWN_MS, Hand, ToBeat, Outcome, PlayersStrip, StatusPill, vibrate } from '../ui/components/table';
 import { colors, fonts, playerColors, radius } from '../ui/theme';
@@ -30,6 +31,8 @@ export function OnlineScreen() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const isHost = session?.role === 'host';
+  // O anfitrião que está só como mesa não é um jogador, por isso não reage.
+  const inRoom = !!room?.players.some((p) => p.id === myId);
 
   const goHome = useCallback(() => dispatch({ type: 'NAVIGATE', screen: 'home' }), [dispatch]);
   const leave = () => {
@@ -145,22 +148,33 @@ export function OnlineScreen() {
           match={room.match}
           onBack={() => setConfirmLeave(true)}
           backLabel={isHost ? 'Fechar' : 'Sair'}
-          banner={<RoomBadge room={room} kind={online.transportKind} status={online.status} />}
+          banner={
+            <>
+              <RoomBadge room={room} kind={online.transportKind} status={online.status} invite />
+              <HostSilent />
+              <NewcomersNote room={room} myId={myId} />
+            </>
+          }
+          newcomers={newcomersOf(room).filter((p) => p.connected)}
+          overlay={<ReactionsOverlay players={room.players} />}
           footer={
-            isHost ? (
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <Button label="Fechar sala" variant="secondary" style={{ flex: 1 }} onPress={() => setConfirmLeave(true)} />
-                {room.match.pendingTie ? (
-                  <Button label="Jogar desempate" style={{ flex: 1.6 }} onPress={() => online.host({ t: 'host:tiebreak' })} />
-                ) : (
-                  <Button label="Nova ronda" style={{ flex: 1.6 }} onPress={() => online.host({ t: 'host:nextRound' })} />
-                )}
-              </View>
-            ) : (
-              <Text style={styles.waiting}>
-                {room.match.pendingTie ? 'À espera que o anfitrião lance o desempate…' : 'À espera que o anfitrião comece a próxima ronda…'}
-              </Text>
-            )
+            <>
+              {inRoom && <ReactionBar />}
+              {isHost ? (
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  <Button label="Fechar sala" variant="secondary" style={{ flex: 1 }} onPress={() => setConfirmLeave(true)} />
+                  {room.match.pendingTie ? (
+                    <Button label="Jogar desempate" style={{ flex: 1.6 }} onPress={() => online.host({ t: 'host:tiebreak' })} />
+                  ) : (
+                    <Button label="Nova ronda" style={{ flex: 1.6 }} onPress={() => online.host({ t: 'host:nextRound' })} />
+                  )}
+                </View>
+              ) : (
+                <Text style={styles.waiting}>
+                  {room.match.pendingTie ? 'À espera que o anfitrião lance o desempate…' : 'À espera que o anfitrião comece a próxima ronda…'}
+                </Text>
+              )}
+            </>
           }
         />
         {leaveDialog}
@@ -179,12 +193,93 @@ export function OnlineScreen() {
 
 // ---------------------------------------------------------------------------
 
-function RoomBadge({ room, kind, status }: { room: PublicRoom; kind: string; status: string }) {
+function RoomBadge({ room, kind, status, invite = false }: { room: PublicRoom; kind: string; status: string; invite?: boolean }) {
   return (
     <View style={styles.badge}>
-      <Text style={styles.badgeCode}>Sala {room.code}</Text>
+      {invite ? <InviteButton code={room.code} /> : <Text style={styles.badgeCode}>Sala {room.code}</Text>}
       <View style={[styles.statusDot, { backgroundColor: status === 'online' ? colors.success : status === 'connecting' ? colors.gold : colors.red }]} />
       <Text style={styles.badgeKind}>{status === 'online' ? `ligado · ${kind}` : status === 'connecting' ? 'a ligar…' : 'sem ligação'}</Text>
+    </View>
+  );
+}
+
+/** Código, QR code e link para chamar mais gente: no lobby e, durante a partida, numa janela. */
+function InviteCard({ code }: { code: string }) {
+  // Em modo local o link não serviria para outro telemóvel.
+  const link = onlineConfigured ? inviteLink(code) : null;
+  const [shared, setShared] = useState<'copied' | 'failed' | null>(null);
+  const share = async () => {
+    if (!link) return;
+    const result = await shareInvite(code, link);
+    setShared(result === 'shared' ? null : result);
+  };
+  return (
+    <View style={styles.codeCard}>
+      <Text style={styles.codeLabel}>Código da sala</Text>
+      <Text style={styles.codeBig} selectable accessibilityLabel={`Código ${code.split('').join(' ')}`}>
+        {code}
+      </Text>
+      {link ? (
+        <>
+          <QRCode value={link} label={`QR code para entrar na sala ${code}`} />
+          <Text style={styles.codeHint}>Aponta a câmara para entrar</Text>
+          <Button
+            label={shared === 'copied' ? 'Link copiado ✓' : 'Enviar link de convite'}
+            variant="secondary"
+            compact
+            style={{ marginTop: 8 }}
+            onPress={share}
+          />
+          {shared === 'failed' && (
+            <Text style={styles.localNote} selectable>
+              Copia o link: {link}
+            </Text>
+          )}
+        </>
+      ) : (
+        <Text style={styles.codeHint}>No Setemei: Entrar com código → escreve-o</Text>
+      )}
+      {!onlineConfigured && <Text style={styles.localNote}>Modo local: abre outro separador deste browser para entrar.</Text>}
+    </View>
+  );
+}
+
+/** Botão com o código da sala que abre o convite a meio da partida. */
+function InviteButton({ code }: { code: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable onPress={() => setOpen(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Convidar para a sala ${code}`}>
+        <Text style={styles.headerCode}>{code} ＋</Text>
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <Pressable style={styles.inviteBackdrop} onPress={() => setOpen(false)}>
+          <Pressable style={styles.inviteDialog} onPress={() => {}}>
+            <InviteCard code={code} />
+            <Text style={styles.muted}>Quem entrar agora joga a partir da próxima ronda.</Text>
+            <Button label="Fechar" variant="secondary" compact onPress={() => setOpen(false)} />
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
+  );
+}
+
+/** Quem chegou a meio da partida: diz-lhe quando joga e avisa a mesa. */
+function NewcomersNote({ room, myId }: { room: PublicRoom; myId: string | null }) {
+  const waiting = newcomersOf(room);
+  if (waiting.length === 0 || !room.match) return null;
+  const others = waiting.filter((p) => p.id !== myId).map((p) => p.name);
+  return (
+    <View style={styles.newcomers}>
+      {others.length < waiting.length && (
+        <Text style={styles.newcomersText}>Já estás na sala! Jogas a partir da ronda {room.match.round.number + 1}.</Text>
+      )}
+      {others.length > 0 && (
+        <Text style={styles.newcomersText}>
+          {joinNames(others)} {others.length > 1 ? 'entram' : 'entra'} na próxima ronda.
+        </Text>
+      )}
     </View>
   );
 }
@@ -198,14 +293,6 @@ function HostSilent() {
 
 function Lobby({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost: boolean; myId: string | null; onLeave: () => void }) {
   const online = useOnline();
-  // Em modo local o link não serviria para outro telemóvel.
-  const link = onlineConfigured ? inviteLink(room.code) : null;
-  const [shared, setShared] = useState<'copied' | 'failed' | null>(null);
-  const share = async () => {
-    if (!link) return;
-    const result = await shareInvite(room.code, link);
-    setShared(result === 'shared' ? null : result);
-  };
   const enough = room.players.length >= MIN_PLAYERS;
   return (
     <Screen
@@ -224,33 +311,7 @@ function Lobby({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost: bool
         )
       }
     >
-      <View style={styles.codeCard}>
-        <Text style={styles.codeLabel}>Código da sala</Text>
-        <Text style={styles.codeBig} selectable accessibilityLabel={`Código ${room.code.split('').join(' ')}`}>
-          {room.code}
-        </Text>
-        {link ? (
-          <>
-            <QRCode value={link} label={`QR code para entrar na sala ${room.code}`} />
-            <Text style={styles.codeHint}>Aponta a câmara para entrar</Text>
-            <Button
-              label={shared === 'copied' ? 'Link copiado ✓' : 'Enviar link de convite'}
-              variant="secondary"
-              compact
-              style={{ marginTop: 8 }}
-              onPress={share}
-            />
-            {shared === 'failed' && (
-              <Text style={styles.localNote} selectable>
-                Copia o link: {link}
-              </Text>
-            )}
-          </>
-        ) : (
-          <Text style={styles.codeHint}>No Setemei: Entrar com código → escreve-o</Text>
-        )}
-        {!onlineConfigured && <Text style={styles.localNote}>Modo local: abre outro separador deste browser para entrar.</Text>}
-      </View>
+      <InviteCard code={room.code} />
       <RoomBadge room={room} kind={online.transportKind} status={online.status} />
       {isHost && <Text style={styles.muted}>Depois de enviares o convite, volta aqui: os outros só entram com o jogo aberto neste telemóvel.</Text>}
       <HostSilent />
@@ -362,6 +423,7 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
   } else {
     footer = (
       <View style={{ gap: 8 }}>
+        {room.players.some((p) => p.id === myId) && <ReactionBar />}
         <Text style={styles.waiting}>
           {current ? (turnClosed ? `${current.name} está a ver o resultado…` : `${current.name} está a jogar…`) : ''}
         </Text>
@@ -378,7 +440,7 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
   }
 
   return (
-    <Screen scroll={false} footer={footer}>
+    <Screen scroll={false} footer={footer} overlay={<ReactionsOverlay players={room.players} />}>
       <View style={styles.headerRow}>
         <Pressable onPress={onLeave} hitSlop={10} accessibilityRole="button" accessibilityLabel="Sair da sala">
           <Text style={styles.headerLink}>‹ {isHost ? 'Fechar' : 'Sair'}</Text>
@@ -387,9 +449,10 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
           {round.tiebreak ? `Desempate${round.tiebreak > 1 ? ` ${round.tiebreak}` : ''}` : `Ronda ${round.number}`}
           {round.double ? ' · 🥃🥃' : ''}
         </Text>
-        <Text style={styles.headerCode}>{room.code}</Text>
+        <InviteButton code={room.code} />
       </View>
       <HostSilent />
+      <NewcomersNote room={room} myId={myId} />
       <PlayersStrip match={match} offline={offline} meId={myId} />
 
       {mine && status === 'playing' && hand.length === 0 && (
@@ -449,6 +512,10 @@ const styles = StyleSheet.create({
   codeBig: { color: colors.goldBright, fontFamily: fonts.brand, fontSize: 64, fontWeight: '800', letterSpacing: 12 },
   codeHint: { color: colors.text, fontSize: 14 },
   localNote: { color: colors.gold, fontSize: 12, marginTop: 6, textAlign: 'center', paddingHorizontal: 12 },
+  newcomers: { paddingVertical: 6 },
+  newcomersText: { color: colors.goldBright, fontSize: 14, textAlign: 'center' },
+  inviteBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  inviteDialog: { width: '100%', maxWidth: 400, gap: 10 },
   hostSilent: { color: colors.goldBright, fontSize: 14, textAlign: 'center', paddingVertical: 6 },
   badge: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 10 },
   badgeCode: { color: colors.text, fontWeight: '700', fontSize: 13 },
