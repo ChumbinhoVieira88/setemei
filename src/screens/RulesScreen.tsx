@@ -50,6 +50,8 @@ export function RulesScreen() {
       <SectionTitle>Shots</SectionTitle>
       <Bullet>Quem ganha a ronda não bebe. Todos os outros bebem um shot.</Bullet>
       <Bullet>Ronda dupla 🥃🥃: de vez em quando, ao acaso, quem perde bebe 2. Pode desligar-se nas Definições.</Bullet>
+      <Bullet>Ronda da água 💧: só nas salas, de vez em quando, quem perde bebe água e não conta como shot.</Bullet>
+      <Bullet>Nas salas, quem faz 7,5 certos manda alguém beber um shot. Quem cria a sala pode desligar esta regra nas Definições.</Bullet>
       <Bullet>No fim da partida vês o placar com as vitórias e os shots de cada um.</Bullet>
 
       <View style={styles.tip}>

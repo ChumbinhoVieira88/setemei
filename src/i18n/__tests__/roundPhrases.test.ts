@@ -1,7 +1,7 @@
 import { makeCard } from '../../game/deck';
 import type { RoundResult } from '../../game/types';
 import { madeiraPhrases } from '../madeiraPhrases';
-import { phraseOrder, roundPhrase, roundPhrases } from '../roundPhrases';
+import { orderPhrases, phraseOrder, roundPhrase, roundPhrases } from '../roundPhrases';
 
 const result = (number: number, extra: Partial<RoundResult> = {}): RoundResult => ({
   number,
@@ -69,8 +69,29 @@ describe('frases do fim da ronda', () => {
     expect([...order].sort()).toEqual([...list('lost')].sort());
   });
 
+  it('as frases do grupo saem uma em cada três, sem repetir até acabarem', () => {
+    const groupPhrases = { lost: ['uma', 'duas', 'três'], won: ['boa'] };
+    const history: RoundResult[] = [];
+    const seen: string[] = [];
+    for (let n = 1; n <= 9; n++) {
+      history.push(result(n));
+      for (const id of ['a', 'b']) seen.push(roundPhrase({ id: 'm', history, groupPhrases }, id)!.text);
+      if (n === 1) expect(roundPhrase({ id: 'm', history, groupPhrases }, 'c')!.text).toBe('boa');
+    }
+    const own = seen.filter((t) => groupPhrases.lost.includes(t));
+    expect([...own].sort()).toEqual([...groupPhrases.lost].sort());
+    expect(groupPhrases.lost).toContain(seen[0]);
+    expect(groupPhrases.lost).toContain(seen[3]);
+  });
+
+  it('na ronda da água a frase é de água e não há shots', () => {
+    const water = roundPhrase({ id: 'm', history: [result(1, { water: true })], groupPhrases: { lost: ['uma'], won: [] } }, 'a')!;
+    expect(list('water')).toContain(water.text);
+    expect(water.shots).toBe(0);
+  });
+
   it('não há frases repetidas nas listas', () => {
-    const all = [...Object.values(roundPhrases), ...Object.values(madeiraPhrases)].flat();
+    const all = [...Object.values(roundPhrases), ...Object.values(madeiraPhrases), orderPhrases].flat();
     expect(new Set(all).size).toBe(all.length);
   });
 });

@@ -49,6 +49,22 @@ export interface Round {
   tiebreak?: number;
   /** Ronda dupla: quem perde bebe 2 shots. */
   double?: boolean;
+  /** Ronda da água: quem perde bebe água e não conta como shot. */
+  water?: boolean;
+}
+
+/** Quem faz 7,5 certos manda alguém beber um shot. */
+export interface DrinkOrder {
+  from: string;
+  to: string;
+  /** Ronda em que foi dada. */
+  round: number;
+}
+
+/** Frases escritas pelo grupo, para quem perde e para quem ganha. */
+export interface GroupPhrases {
+  lost: string[];
+  won: string[];
 }
 
 export interface RankingEntry {
@@ -70,6 +86,8 @@ export interface RoundResult {
   tiebreak?: number;
   /** Ronda dupla: quem perde bebe 2 shots. */
   double?: boolean;
+  /** Ronda da água: quem perde bebe água e não conta como shot. */
+  water?: boolean;
   /** Só no resultado final: os desempates jogados, por ordem. A ronda principal é este próprio resultado. */
   tiebreaks?: RoundResult[];
 }
@@ -89,4 +107,10 @@ export interface Match {
   history: RoundResult[];
   /** Existe quando a ronda acabou empatada e falta jogar o desempate. */
   pendingTie?: PendingTie | null;
+  /** Shots mandados beber. Só existe nas salas online com essa regra ligada. */
+  orders?: DrinkOrder[];
+  /** Salas online: gozar com quem demora a jogar. */
+  teaseSlow?: boolean;
+  /** Fixas desde o início da partida, para todos os telemóveis escolherem a mesma frase. */
+  groupPhrases?: GroupPhrases;
 }

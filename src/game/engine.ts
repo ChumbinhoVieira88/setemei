@@ -229,6 +229,7 @@ export function computeResult(round: Round): RoundResult {
     winners,
     busted: busted.map((e) => e.playerId),
     ...(round.double ? { double: true } : {}),
+    ...(round.water ? { water: true } : {}),
   };
 }
 
@@ -329,11 +330,14 @@ export function startTiebreak(match: Match, rng: Rng = Math.random): Match {
   const tie = match.pendingTie;
   if (!tie) throw new GameRuleError('Não há nenhum empate por resolver.');
   const round = createRound(match.round.number, tie.contenders, rng, tie.stages.length);
-  return { ...match, round: tie.stages[0].double ? { ...round, double: true } : round };
+  const { double, water } = tie.stages[0];
+  return { ...match, round: { ...round, ...(double ? { double } : {}), ...(water ? { water } : {}) } };
 }
 
 /** Probabilidade de uma ronda (a partir da 2.ª) ser dupla, quando a opção está ligada. */
 export const DOUBLE_CHANCE = 0.2;
+/** Probabilidade de uma ronda que não saiu dupla ser da água (só nas salas online). */
+export const WATER_CHANCE = 0.12;
 
 /**
  * Ordem da ronda seguinte a um resultado. `lineup` diz quem joga (por omissão, os mesmos).
@@ -353,7 +357,7 @@ export function roundPlayers(match: Match): string[] {
 }
 
 /** Começa a ronda seguinte com a nova ordem (vencedor em último). `lineup` diz quem a joga; por omissão, os mesmos. */
-export function startNextRound(match: Match, rng: Rng = Math.random, doubleChance = 0, lineup?: Player[]): Match {
+export function startNextRound(match: Match, rng: Rng = Math.random, doubleChance = 0, lineup?: Player[], waterChance = 0): Match {
   const known = new Set(match.players.map((p) => p.id));
   const newcomers = (lineup ?? []).filter((p) => !known.has(p.id));
   if (match.players.length + newcomers.length > MAX_PLAYERS) {
@@ -367,7 +371,12 @@ export function startNextRound(match: Match, rng: Rng = Math.random, doubleChanc
   const round = createRound(match.round.number + 1, order, rng);
   // Nunca duas duplas seguidas: perde a graça e pesa demasiado.
   const double = doubleChance > 0 && !result.double && rng() < doubleChance;
-  return { ...recorded, players: [...recorded.players, ...newcomers], round: double ? { ...round, double: true } : round };
+  const water = !double && waterChance > 0 && !result.water && rng() < waterChance;
+  return {
+    ...recorded,
+    players: [...recorded.players, ...newcomers],
+    round: { ...round, ...(double ? { double } : {}), ...(water ? { water } : {}) },
+  };
 }
 
 /** O resultado da ronda/desempate atual já foi registado? */
@@ -419,17 +428,32 @@ export function unseenCards(round: Pick<Round, 'hands'>): Card[] {
 }
 
 /**
- * Derrotas por jogador = rondas jogadas − vitórias (rondas sem vencedor contam como derrota para todos).
- * É o contador de "shots": quem ganha a ronda não bebe. Quem entrou a meio não paga as rondas em que não estava.
+ * Shots por jogador: 1 por derrota (2 nas duplas, 0 nas da água) mais os que lhe mandaram beber.
+ * Rondas sem vencedor contam como derrota para todos; quem ganha a ronda não bebe. Quem entrou a meio não paga as rondas em que não estava.
  */
 export function lossesByPlayer(match: Match): Record<string, number> {
   const wins = winsByPlayer(match);
   const losses: Record<string, number> = {};
   for (const p of match.players) losses[p.id] = 0;
+  for (const { to } of match.orders ?? []) if (to in losses) losses[to]++;
   for (const r of match.history) {
+    if (r.water) continue;
     for (const id of r.order) if (id in losses && !r.winners.includes(id)) losses[id] += r.double ? 2 : 1;
   }
   return losses;
+}
+
+/** Quantas vezes alguém ainda pode mandar beber: uma por cada 7,5 certo (desempates incluídos), menos as já usadas. */
+export function ordersLeft(match: Match, playerId: string): number {
+  if (!match.orders) return 0;
+  const results = [...match.history.flatMap((r) => [r, ...(r.tiebreaks ?? [])]), ...(match.pendingTie?.stages ?? [])];
+  let earned = results.filter((r) => r.ranking.some((e) => e.playerId === playerId && e.status === 'max')).length;
+  if (!isRecorded(match) && match.round.status[playerId] === 'max') earned++;
+  return Math.max(0, earned - ordersBy(match, playerId));
+}
+
+export function ordersBy(match: Match, playerId: string): number {
+  return (match.orders ?? []).filter((o) => o.from === playerId).length;
 }
 
 /** Melhor pontuação válida de quem já jogou nesta ronda (para mostrar "a bater"). */

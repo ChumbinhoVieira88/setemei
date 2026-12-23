@@ -117,6 +117,11 @@ export function ResultsView({
           <Text style={styles.doubleText}>🥃🥃 Ronda dupla: quem perdeu bebe 2 shots</Text>
         </View>
       )}
+      {result.water && (
+        <View style={[styles.doubleBanner, styles.waterBanner]}>
+          <Text style={styles.doubleText}>💧 Ronda da água: quem perdeu bebe água</Text>
+        </View>
+      )}
       {tie ? (
         <TieHero contenders={tie.contenders.map((id) => byId.get(id)!)} halves={valid[0]?.halves} allBust={result.winners.length === 0} />
       ) : (
@@ -300,6 +305,7 @@ const styles = StyleSheet.create({
     borderColor: colors.bordeauxBright,
     alignItems: 'center',
   },
+  waterBanner: { backgroundColor: '#0E2433', borderColor: '#4FB3E8' },
   doubleText: { color: colors.text, fontSize: 14, fontWeight: '700' },
   hero: {
     alignItems: 'center',

@@ -1,5 +1,5 @@
 import { makeCard, seededRng } from '../../game/deck';
-import { currentPlayerId, lossesByPlayer } from '../../game/engine';
+import { currentPlayerId, lossesByPlayer, ordersLeft, startNextRound } from '../../game/engine';
 import type { Card } from '../../game/types';
 import { createHostRoom, hostReducer, PRESENCE_TIMEOUT_MS, toPublic, type HostEvent, type HostRoom } from '../host';
 import { generateRoomCode, isValidRoomCode, joiningOf, newcomersOf, normalizeRoomCode, turnKeyOf, type Profile } from '../protocol';
@@ -349,5 +349,73 @@ describe('Jogo', () => {
     expect(r.players.find((p) => p.id === 'h')!.connected).toBe(true);
     r = hostReducer(r, hello('a', 'A'), 99_999).room;
     expect(r.players.find((p) => p.id === 'a')!.connected).toBe(true);
+  });
+});
+
+describe('Mandar beber, ronda da água e frases do grupo', () => {
+  const seven = [makeCard('7', 'copas'), makeCard('K', 'copas')];
+  /** h, a e b em jogo; quem é o primeiro faz 7,5 certos. */
+  function perfect(orders = true) {
+    let r = run(createHostRoom('ABCD', 'h', null), hello('a', 'A'), hello('b', 'B'), hello('c', 'C'), { t: 'host:start', orders });
+    const [x, y, z] = r.match!.round.order;
+    r = rig(r, seven);
+    r = run(r, act(r, x, 'draw'), act(r, x, 'draw'));
+    expect(r.match!.round.status[x]).toBe('max');
+    return { r, x, y, z };
+  }
+  const order = (from: string, to: string, nth = 0, secret = `s-${from}`): HostEvent => ({ t: 'order', clientId: from, secret, to, nth });
+
+  it('cada 7,5 certo dá uma ordem, que conta como shot', () => {
+    let { r, x, y } = perfect();
+    expect(ordersLeft(r.match!, x)).toBe(1);
+    r = run(r, order(x, y), order(x, y), order(x, y, 1));
+    expect(r.match!.orders).toEqual([{ from: x, to: y, round: 1 }]);
+    expect(ordersLeft(r.match!, x)).toBe(0);
+    expect(lossesByPlayer(r.match!)[y]).toBe(1);
+  });
+
+  it('o direito não se perde nem se duplica quando a ronda acaba', () => {
+    let { r, x, y } = perfect();
+    r = run(r, act(r, x, 'advance'));
+    while (r.phase === 'playing') r = run(r, { t: 'host:skip' });
+    expect(ordersLeft(r.match!, x)).toBe(1);
+    r = run(r, { t: 'host:nextRound' });
+    expect(ordersLeft(r.match!, x)).toBe(1);
+    r = run(r, order(x, y));
+    expect(ordersLeft(r.match!, x)).toBe(0);
+  });
+
+  it('recusa quem não fez 7,5, o próprio, quem está em pausa e segredos errados', () => {
+    let { r, x, y, z } = perfect();
+    r = run(r, order(y, x), order(x, x), order(x, y, 0, 'errado'), { t: 'seat', clientId: z, secret: `s-${z}`, want: 'pause' }, order(x, z));
+    expect(r.match!.orders).toEqual([]);
+  });
+
+  it('com a regra desligada ninguém manda', () => {
+    const { r, x, y } = perfect(false);
+    expect(ordersLeft(r.match!, x)).toBe(0);
+    expect(run(r, order(x, y)).match!.orders).toBeUndefined();
+  });
+
+  it('a ronda da água não soma shots e nunca sai duas vezes seguidas', () => {
+    let { r, x, y, z } = perfect(false);
+    r = { ...r, match: { ...r.match!, round: { ...r.match!.round, water: true } } };
+    r = run(r, act(r, x, 'advance'));
+    while (r.phase === 'playing') r = run(r, { t: 'host:skip' });
+    expect(r.match!.history[0].water).toBe(true);
+    expect(lossesByPlayer(r.match!)).toEqual({ [x]: 0, [y]: 0, [z]: 0 });
+    expect(startNextRound(r.match!, () => 0, 0, undefined, 1).round.water).toBeUndefined();
+    const dry = { ...r.match!, history: [{ ...r.match!.history[0], water: undefined }] };
+    expect(startNextRound(dry, () => 0, 0, undefined, 1).round.water).toBe(true);
+    expect(startNextRound(dry, () => 0, 1, undefined, 1).round).toMatchObject({ double: true });
+    expect(startNextRound(dry, () => 0, 1, undefined, 1).round.water).toBeUndefined();
+  });
+
+  it('as frases do grupo entram limpas e chegam aos outros telemóveis', () => {
+    const r = run(createHostRoom('ABCD', 'h', prof('H')), hello('a', 'A'), {
+      t: 'host:start',
+      phrases: { lost: ['  olha   o Rui ', 'olha o Rui', '', 'x'.repeat(200)], won: [] },
+    });
+    expect(toPublic(r).match!.groupPhrases).toEqual({ lost: ['olha o Rui', 'x'.repeat(90)], won: [] });
   });
 });

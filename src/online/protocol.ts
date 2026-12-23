@@ -7,7 +7,7 @@
  * Vantagens: zero lógica no servidor, o mesmo motor testado do modo local,
  * e a ordem do baralho nunca sai do telemóvel do anfitrião.
  */
-import { roundPlayers } from '../game/engine';
+import { ordersLeft, roundPlayers } from '../game/engine';
 import type { Match, Player } from '../game/types';
 import type { Reaction } from './reactions';
 
@@ -76,6 +76,7 @@ export type ClientMessage =
   | { t: 'hello'; clientId: string; secret: string; profile: Profile }
   | { t: 'act'; clientId: string; secret: string; action: TurnAction; turnKey: string }
   | { t: 'seat'; clientId: string; secret: string; want: SeatWish }
+  | { t: 'order'; clientId: string; secret: string; to: string; nth: number }
   | { t: 'bye'; clientId: string; secret: string };
 
 /** Mensagens do anfitrião para os jogadores. */
@@ -92,6 +93,13 @@ export type WireMessage = ClientMessage | HostMessage | PeerMessage;
 export function lineupOf(room: { players: RoomPlayer[]; match: Match | null }): RoomPlayer[] {
   const known = new Set(room.match?.players.map((p) => p.id));
   return room.players.filter((p) => !p.seat && (known.has(p.id) || p.connected));
+}
+
+/** A quem se pode mandar beber: quem já jogou nesta partida e não está em pausa nem desistiu. */
+export function orderTargets(room: { players: RoomPlayer[]; match: Match | null }, from: string): RoomPlayer[] {
+  if (!room.match || ordersLeft(room.match, from) === 0) return [];
+  const known = new Set(room.match.players.map((p) => p.id));
+  return room.players.filter((p) => p.id !== from && !p.seat && known.has(p.id));
 }
 
 /** Quem não joga a ronda atual mas entra na próxima (chegou agora ou volta de uma pausa). */

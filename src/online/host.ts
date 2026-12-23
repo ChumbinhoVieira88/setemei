@@ -13,16 +13,19 @@ import {
   isRoundOver,
   MAX_PLAYERS,
   MIN_PLAYERS,
+  ordersBy,
   recordResult,
   skipTurn,
   stand,
   DOUBLE_CHANCE,
   startNextRound,
   startTiebreak,
+  WATER_CHANCE,
 } from '../game/engine';
-import type { Match, Player } from '../game/types';
+import type { GroupPhrases, Match, Player } from '../game/types';
+import { cleanGroupPhrases } from '../i18n/groupPhrases';
 import { avatars, playerColors } from '../ui/theme';
-import { lineupOf, newcomersOf, turnKeyOf, type SeatWish, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
+import { lineupOf, newcomersOf, orderTargets, turnKeyOf, type SeatWish, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
 
 /** Sem mensagens de um jogador durante este tempo, aparece como desligado. */
 export const PRESENCE_TIMEOUT_MS = 12_000;
@@ -43,12 +46,14 @@ export interface HostRoom {
 
 export type HostEvent =
   | ClientMessage
-  | { t: 'host:start' }
+  | { t: 'host:start'; orders?: boolean; teaseSlow?: boolean; phrases?: GroupPhrases }
+  | { t: 'host:order'; to: string; nth: number }
   | { t: 'host:act'; action: 'draw' | 'stand' | 'advance' }
   | { t: 'host:seat'; want: SeatWish }
   | { t: 'host:skip' }
   | { t: 'host:kick'; clientId: string }
-  | { t: 'host:nextRound' }
+  /** Rondas especiais: ligadas por omissão. */
+  | { t: 'host:nextRound'; doubles?: boolean; water?: boolean }
   | { t: 'host:tiebreak' }
   | { t: 'host:close' }
   | { t: 'host:profile'; profile: Profile; plays: boolean }
@@ -133,6 +138,14 @@ function takeSeat(room: HostRoom, playerId: string, want: SeatWish, rng: Rng): H
   return settle(seated, { ...tiebreak, round: forfeit(tiebreak.round, playerId) });
 }
 
+/** `nth` é quantas ordens a pessoa já tinha dado: um duplo toque ou mensagem repetida não manda beber duas vezes. */
+function giveOrder(room: HostRoom, from: string, to: string, nth: number): HostRoom {
+  const m = room.match;
+  if (!m || (room.phase !== 'playing' && room.phase !== 'results')) return room;
+  if (ordersBy(m, from) !== nth || !orderTargets(room, from).some((p) => p.id === to)) return room;
+  return bump(room, { match: { ...m, orders: [...(m.orders ?? []), { from, to, round: m.round.number }] } });
+}
+
 function withPresence(room: HostRoom, now: number): HostRoom {
   let changed = false;
   const players = room.players.map((p) => {
@@ -157,7 +170,7 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
   if (room.phase === 'closed') return { room };
 
   // Mensagens de clientes: autenticar primeiro.
-  if (event.t === 'hello' || event.t === 'act' || event.t === 'seat' || event.t === 'bye') {
+  if (event.t === 'hello' || event.t === 'act' || event.t === 'seat' || event.t === 'order' || event.t === 'bye') {
     const known = room.secrets[event.clientId];
     if (known !== undefined && known !== event.secret) return { room };
   }
@@ -217,6 +230,12 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
     case 'seat':
       return { room: takeSeat({ ...room, lastSeen: { ...room.lastSeen, [event.clientId]: now } }, event.clientId, event.want, rng) };
 
+    case 'order':
+      return { room: giveOrder({ ...room, lastSeen: { ...room.lastSeen, [event.clientId]: now } }, event.clientId, event.to, event.nth) };
+
+    case 'host:order':
+      return { room: giveOrder(room, room.hostId, event.to, event.nth) };
+
     case 'host:seat':
       return { room: takeSeat(room, room.hostId, event.want, rng) };
 
@@ -252,12 +271,18 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
       if (room.players.length < MIN_PLAYERS) return { room };
       const players = room.players.map(toPlayer);
       const order = shuffle(players.map((p) => p.id), rng);
-      return { room: bump(room, { phase: 'playing', match: createMatch(players, order, rng, now) }) };
+      const match: Match = {
+        ...createMatch(players, order, rng, now),
+        ...(event.orders ? { orders: [] } : {}),
+        ...(event.teaseSlow ? { teaseSlow: true } : {}),
+        ...(event.phrases ? { groupPhrases: cleanGroupPhrases(event.phrases) } : {}),
+      };
+      return { room: bump(room, { phase: 'playing', match }) };
     }
 
     case 'host:nextRound': {
       if (room.phase !== 'results' || !room.match) return { room };
-      return { room: bump(room, { phase: 'playing', match: startNextRound(room.match, rng, DOUBLE_CHANCE, lineupOf(room).map(toPlayer)) }) };
+      return { room: bump(room, { phase: 'playing', match: startNextRound(room.match, rng, event.doubles === false ? 0 : DOUBLE_CHANCE, lineupOf(room).map(toPlayer), event.water === false ? 0 : WATER_CHANCE) }) };
     }
 
     case 'host:tiebreak': {

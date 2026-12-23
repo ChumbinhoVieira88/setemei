@@ -14,7 +14,7 @@ import {
   settleWalkover,
   startTiebreak,
 } from '../game/engine';
-import type { Match, Player } from '../game/types';
+import type { GroupPhrases, Match, Player } from '../game/types';
 import { addToArchive, archiveMatch, type ArchivedMatch } from '../game/history';
 import { avatars } from '../ui/theme';
 import { loadJSON, saveJSON } from './storage';
@@ -46,6 +46,14 @@ export interface Settings {
   sounds: boolean;
   /** De vez em quando uma ronda vale a dobrar (quem perde bebe 2). */
   doubleRounds: boolean;
+  /** Salas online: quem faz 7,5 certos manda alguém beber. */
+  drinkOrders: boolean;
+  /** Salas online: de vez em quando, quem perde bebe água. */
+  waterRounds: boolean;
+  /** Salas online: gozar com quem demora a jogar. */
+  teaseSlow: boolean;
+  /** Salas online: frases escritas pelo grupo. Ficam neste telemóvel. */
+  groupPhrases: GroupPhrases;
 }
 
 export interface AppState {
@@ -72,6 +80,10 @@ export const defaultSettings: Settings = {
   haptics: true,
   sounds: true,
   doubleRounds: true,
+  drinkOrders: true,
+  waterRounds: true,
+  teaseSlow: true,
+  groupPhrases: { lost: [], won: [] },
 };
 
 let idCounter = 0;

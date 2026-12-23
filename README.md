@@ -180,6 +180,11 @@ src/
 | Desistir | Perde a ronda na hora (conta como shot), fica de fora das seguintes e aparece em gigante em todos os telemóveis. Pode voltar na ronda seguinte. Se só sobrar um jogador, esse ganha logo | Pedido do Márcio. |
 | Pausa | Acaba a ronda em curso e fica de fora até carregar em voltar, sem shots pelas rondas que falha; volta a jogar em primeiro | Não estraga a ronda atual e o vencedor continua em último. |
 | Frases em ecrã inteiro | 5 segundos, sem se poder saltar | Pedido do Márcio: garantir que toda a gente lê. |
+| Mandar beber | Só nas salas: cada 7,5 certo (também em desempates) dá direito a mandar alguém beber 1 shot, que conta no placar. O direito não expira. Não se pode mandar beber quem está em pausa ou desistiu. Liga-se e desliga-se nas Definições do anfitrião, tal como as rondas duplas, a ronda da água e gozar com quem demora | Pedido do Márcio: cria vinganças sem mexer em quem ganha a ronda. |
+| Ronda da água | Só nas salas: 12% das rondas que não saem duplas, nunca duas seguidas; quem perde não soma shots | A noite dura mais. |
+| Frases do grupo | Guardadas no telemóvel do anfitrião, enviadas aos outros no estado da sala e fixas desde o início da partida. Sai uma em cada três frases de fim de ronda | Não ficam no repositório, e todos os telemóveis têm de chegar à mesma frase. |
+| Quem demora | Aos 20 s sem jogar, todos os telemóveis gozam; a vez não passa sozinha | Uma falha de rede não pode dar uma derrota. |
+| Imagem da noite | Desenhada em canvas no próprio telemóvel e partilhada pelo menu do sistema; na app nativa é texto | Sem servidor nem dependências novas. |
 | Reações | 😂 🔥 🥃 😭 🖕 vão diretas a todos os telemóveis, sem passar pelo anfitrião nem ficar guardadas | São só animação: perder uma não estraga nada. |
 | Turno fechado online | Quem rebenta ou faz 7,5 toca em "Passar a vez" no seu telemóvel; o anfitrião pode saltar se a pessoa se distrair | Cada um vê o seu resultado sem a vez fugir debaixo do dedo. |
 | Navegação | Máquina de estados própria em vez de Expo Router | O fluxo é linear e não há links profundos; menos dependências. Fácil de migrar se o modo online o exigir. |
