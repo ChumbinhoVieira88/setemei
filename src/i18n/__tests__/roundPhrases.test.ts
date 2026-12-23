@@ -1,6 +1,7 @@
 import { makeCard } from '../../game/deck';
 import type { RoundResult } from '../../game/types';
-import { roundPhrase, roundPhrases } from '../roundPhrases';
+import { madeiraPhrases } from '../madeiraPhrases';
+import { phraseOrder, roundPhrase, roundPhrases } from '../roundPhrases';
 
 const result = (number: number, extra: Partial<RoundResult> = {}): RoundResult => ({
   number,
@@ -14,7 +15,7 @@ const result = (number: number, extra: Partial<RoundResult> = {}): RoundResult =
   busted: ['b'],
   ...extra,
 });
-const list = (kind: keyof typeof roundPhrases): readonly string[] => roundPhrases[kind];
+const list = (kind: keyof typeof roundPhrases): readonly string[] => [...roundPhrases[kind], ...madeiraPhrases[kind]];
 
 describe('frases do fim da ronda', () => {
   it('cada um recebe a frase do que lhe aconteceu', () => {
@@ -37,7 +38,7 @@ describe('frases do fim da ronda', () => {
   it('não repete frases na mesma partida, nem entre jogadores, até a lista dar a volta', () => {
     const history: RoundResult[] = [];
     const seen: string[] = [];
-    for (let n = 1; n <= roundPhrases.bust.length; n++) {
+    for (let n = 1; n <= list('bust').length; n++) {
       history.push(result(n));
       const texts = ['a', 'b', 'c'].map((id) => roundPhrase({ id: 'm', history }, id)!.text);
       expect(['a', 'b', 'c'].map((id) => roundPhrase({ id: 'm', history }, id)!.text)).toEqual(texts);
@@ -60,8 +61,16 @@ describe('frases do fim da ronda', () => {
     expect(roundPhrase({ id: 'm', history: [] }, 'a')).toBeNull();
   });
 
+  it('alterna frases madeirenses com as outras e não perde nenhuma', () => {
+    const order = phraseOrder('lost');
+    expect(madeiraPhrases.lost).toContain(order[0]);
+    expect(roundPhrases.lost).toContain(order[1]);
+    expect(madeiraPhrases.lost).toContain(order[2]);
+    expect([...order].sort()).toEqual([...list('lost')].sort());
+  });
+
   it('não há frases repetidas nas listas', () => {
-    const all = Object.values(roundPhrases).flat();
+    const all = [...Object.values(roundPhrases), ...Object.values(madeiraPhrases)].flat();
     expect(new Set(all).size).toBe(all.length);
   });
 });

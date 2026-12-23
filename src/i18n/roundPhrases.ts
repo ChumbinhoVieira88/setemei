@@ -1,5 +1,6 @@
 import { shuffle } from '../game/deck';
 import type { Match, RoundResult } from '../game/types';
+import { madeiraPhrases } from './madeiraPhrases';
 
 /**
  * Frases do fim da ronda nas salas, uma para cada telemóvel. Para juntar mais, basta
@@ -640,10 +641,18 @@ function rngFrom(seed: string): () => number {
   };
 }
 
+/** Todas as frases de um tipo baralhadas, uma madeirense e outra não, até acabarem as madeirenses. */
+export function phraseOrder(kind: PhraseKind, rng: () => number = Math.random): string[] {
+  const local = shuffle(madeiraPhrases[kind], rng);
+  const general = shuffle<string>(roundPhrases[kind], rng);
+  return [...local.flatMap((phrase, i) => [phrase, ...general.slice(i, i + 1)]), ...general.slice(local.length)];
+}
+
 /** Frase para gozar com quem desistiu: igual em todos os telemóveis. */
 export function quitPhrase(matchId: string, playerId: string, round: number): string {
-  const list = roundPhrases.quit;
-  return list[Math.floor(rngFrom(`${matchId}:${playerId}:${round}`)() * list.length)];
+  const rng = rngFrom(`${matchId}:${playerId}:${round}`);
+  const list = rng() < 0.5 ? madeiraPhrases.quit : roundPhrases.quit;
+  return list[Math.floor(rng() * list.length)];
 }
 
 /**
@@ -666,9 +675,8 @@ export function roundPhrase(match: Pick<Match, 'id' | 'history'>, playerId: stri
       if (kindFor(r, id) === kind) used++;
     }
   }
-  const list = roundPhrases[kind];
-  const lap = Math.floor(used / list.length);
-  const order = shuffle([...list], rngFrom(`${match.id}:${kind}:${lap}`));
+  const total = roundPhrases[kind].length + madeiraPhrases[kind].length;
+  const order = phraseOrder(kind, rngFrom(`${match.id}:${kind}:${Math.floor(used / total)}`));
   const won = kind === 'won' || kind === 'walkover';
-  return { text: order[used % list.length], won, shots: won ? 0 : shotsLost };
+  return { text: order[used % total], won, shots: won ? 0 : shotsLost };
 }

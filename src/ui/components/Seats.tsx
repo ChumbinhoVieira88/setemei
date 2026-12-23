@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { shuffle } from '../../game/deck';
 import { roundPlayers } from '../../game/engine';
 import { joinNames } from '../../i18n/pt';
-import { roundPhrases } from '../../i18n/roundPhrases';
+import { phraseOrder } from '../../i18n/roundPhrases';
 import { useOnline } from '../../online/OnlineContext';
 import { joiningOf, type PublicRoom, type RoomPlayer } from '../../online/protocol';
 import { colors, fonts, radius } from '../theme';
@@ -78,13 +77,13 @@ export function SeatNotes({ room, myId }: { room: PublicRoom; myId: string | nul
           {line}
         </Text>
       ))}
-      {taunted && <Taunts key={me.seat} list={roundPhrases[me.seat!]} />}
+      {taunted && <Taunts key={me.seat} kind={me.seat!} />}
     </View>
   );
 }
 
-function Taunts({ list }: { list: readonly string[] }) {
-  const [order] = useState(() => shuffle(list));
+function Taunts({ kind }: { kind: 'pause' | 'quit' }) {
+  const [order] = useState(() => phraseOrder(kind));
   const [index, setIndex] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setIndex((i) => i + 1), TAUNT_MS);
