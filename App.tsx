@@ -20,6 +20,7 @@ import { SetupScreen } from './src/screens/SetupScreen';
 import { TableScreen } from './src/screens/TableScreen';
 import { GameProvider, useGame, type Screen } from './src/state/GameContext';
 import { colors } from './src/ui/theme';
+import { useVisibleHeight } from './src/ui/viewport';
 
 /**
  * Navegação: o fluxo do jogo é uma máquina de estados linear, por isso um
@@ -129,6 +130,7 @@ function Router() {
 }
 
 export default function App() {
+  useVisibleHeight();
   return (
     <SafeAreaProvider>
       <GameProvider>

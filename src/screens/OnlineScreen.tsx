@@ -95,8 +95,12 @@ export function OnlineScreen() {
         ) : notFound ? (
           <>
             <Text style={styles.bigIcon}>🔍</Text>
-            <Text style={styles.title}>Não encontrámos a sala {session.code}</Text>
-            <Text style={styles.muted}>Confirma o código e se o telemóvel de quem a criou tem o Setemei aberto.</Text>
+            <Text style={styles.title}>{online.status === 'online' ? 'O anfitrião não está a responder' : 'Sem ligação ao servidor'}</Text>
+            <Text style={styles.muted}>
+              {online.status === 'online'
+                ? `Quem criou a sala ${session.code} tem de ter o Setemei aberto no ecrã. Assim que o abrir, entras automaticamente. Confirma também o código.`
+                : 'Continuamos a tentar. Experimenta trocar entre Wi-Fi e dados móveis.'}
+            </Text>
           </>
         ) : (
           <>
@@ -248,7 +252,7 @@ function Lobby({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost: bool
         {!onlineConfigured && <Text style={styles.localNote}>Modo local: abre outro separador deste browser para entrar.</Text>}
       </View>
       <RoomBadge room={room} kind={online.transportKind} status={online.status} />
-      {isHost && <Text style={styles.muted}>Mantém o jogo aberto neste telemóvel: é ele que gere a partida.</Text>}
+      {isHost && <Text style={styles.muted}>Depois de enviares o convite, volta aqui: os outros só entram com o jogo aberto neste telemóvel.</Text>}
       <HostSilent />
 
       <SectionTitle>Jogadores · {room.players.length}</SectionTitle>
