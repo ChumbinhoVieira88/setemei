@@ -1,0 +1,131 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+
+import type { Player } from '../../game/types';
+import { quitPhrase, roundPhrase } from '../../i18n/roundPhrases';
+import type { PublicRoom } from '../../online/protocol';
+import { useGame } from '../../state/GameContext';
+import { playSfx } from '../sfx';
+import { colors, fonts } from '../theme';
+import { Avatar } from './common';
+import { Confetti } from './Confetti';
+
+/** Tempo de cada frase em ecrã inteiro. Não se pode saltar: é para ler. */
+const MOMENT_MS = 5000;
+
+type Moment =
+  | { key: string; kind: 'loser'; player: Player; text: string }
+  | { key: string; kind: 'verdict'; won: boolean; shots: number; text: string };
+
+/**
+ * Momentos em ecrã inteiro: quem desistiu (em todos os telemóveis) e a frase de cada um no
+ * fim da ronda. Um de cada vez. Compara com o estado anterior da sala, por isso recarregar
+ * a página não repete momentos antigos.
+ */
+export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: string | null }) {
+  const { state } = useGame();
+  const [queue, setQueue] = useState<Moment[]>([]);
+  const seen = useRef<{ matchId: string; rounds: number; quits: Map<string, number | undefined> } | null>(null);
+
+  useEffect(() => {
+    const match = room?.match;
+    if (!room || !match) {
+      seen.current = null;
+      return;
+    }
+    const before = seen.current;
+    seen.current = { matchId: match.id, rounds: match.history.length, quits: new Map(room.players.map((p) => [p.id, p.quitRound])) };
+    if (!before || before.matchId !== match.id) return;
+
+    const fresh: Moment[] = [];
+    for (const p of room.players) {
+      if (p.quitRound === undefined || p.quitRound === before.quits.get(p.id)) continue;
+      fresh.push({ key: `quit:${p.id}:${p.quitRound}`, kind: 'loser', player: p, text: quitPhrase(match.id, p.id, p.quitRound) });
+    }
+    if (match.history.length > before.rounds && myId) {
+      const phrase = roundPhrase(match, myId);
+      const quit = room.players.find((p) => p.id === myId)?.quitRound === match.round.number;
+      if (phrase && !quit) fresh.push({ key: `round:${match.round.number}`, kind: 'verdict', ...phrase });
+    }
+    if (fresh.length > 0) setQueue((q) => [...q, ...fresh]);
+  }, [room, myId]);
+
+  const moment = queue[0];
+  useEffect(() => {
+    if (!moment) return;
+    if (moment.kind === 'loser') playSfx('bust', state.settings.sounds);
+    const t = setTimeout(() => setQueue((q) => q.slice(1)), MOMENT_MS);
+    return () => clearTimeout(t);
+    // Um temporizador por momento.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moment?.key]);
+
+  if (!moment) return null;
+  return <MomentView key={moment.key} moment={moment} confetti={state.settings.sounds} />;
+}
+
+function MomentView({ moment, confetti }: { moment: Moment; confetti: boolean }) {
+  const { width } = useWindowDimensions();
+  const column = Math.min(width, 560) - 40;
+  const enter = useRef(new Animated.Value(0)).current;
+  const shake = useRef(new Animated.Value(0)).current;
+  const time = useRef(new Animated.Value(1)).current;
+  const loser = moment.kind === 'loser';
+
+  useEffect(() => {
+    Animated.spring(enter, { toValue: 1, friction: 4, tension: 70, useNativeDriver: true }).start();
+    Animated.timing(time, { toValue: 0, duration: MOMENT_MS, easing: Easing.linear, useNativeDriver: true }).start();
+    if (!loser) return;
+    const wobble = Animated.loop(
+      Animated.sequence([1, -1].map((toValue) => Animated.timing(shake, { toValue, duration: 140, easing: Easing.inOut(Easing.quad), useNativeDriver: true }))),
+    );
+    wobble.start();
+    return () => wobble.stop();
+  }, [enter, shake, time, loser]);
+
+  const won = moment.kind === 'verdict' && moment.won;
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.full, won ? styles.won : styles.lost]} accessibilityLiveRegion="assertive">
+      <Animated.View style={[styles.center, { transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] }]}>
+        {moment.kind === 'loser' ? (
+          <>
+            <Avatar player={moment.player} size={110} />
+            <Text style={styles.name} numberOfLines={1}>
+              {moment.player.name} desistiu
+            </Text>
+            <Animated.Text
+              style={[
+                styles.loser,
+                { fontSize: column / 5.4, transform: [{ rotate: shake.interpolate({ inputRange: [-1, 1], outputRange: ['-4deg', '4deg'] }) }] },
+              ]}
+              numberOfLines={1}
+            >
+              LOSEEEER
+            </Animated.Text>
+            <Text style={styles.sub}>{moment.text}</Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.icon}>{moment.won ? '😮‍💨' : '🥃'.repeat(moment.shots)}</Text>
+            <Text style={styles.phrase}>{moment.text}</Text>
+          </>
+        )}
+      </Animated.View>
+      <Animated.View style={[styles.time, { transform: [{ scaleX: time }] }]} />
+      {won && confetti && <Confetti />}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  full: { alignItems: 'center', justifyContent: 'center', padding: 20, overflow: 'hidden' },
+  won: { backgroundColor: '#14301A' },
+  lost: { backgroundColor: '#3A0D17' },
+  center: { alignItems: 'center', gap: 18, maxWidth: 520, width: '100%' },
+  icon: { fontSize: 96 },
+  phrase: { color: colors.text, fontFamily: fonts.brand, fontSize: 46, lineHeight: 54, fontWeight: '800', textAlign: 'center' },
+  name: { color: colors.text, fontSize: 26, fontWeight: '700', maxWidth: '100%' },
+  loser: { color: colors.goldBright, fontWeight: '900', letterSpacing: 1 },
+  sub: { color: colors.text, fontFamily: fonts.brand, fontSize: 28, lineHeight: 36, fontWeight: '700', textAlign: 'center' },
+  time: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 6, backgroundColor: colors.gold },
+});

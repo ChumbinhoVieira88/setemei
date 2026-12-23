@@ -47,6 +47,23 @@ export function createRound(number: number, order: string[], rng: Rng = Math.ran
   return tiebreak > 0 ? { ...round, tiebreak } : round;
 }
 
+/** Fora da ronda: rebentou ou desistiu. */
+export function isOut(status: PlayerStatus): boolean {
+  return status === 'bust' || status === 'quit';
+}
+
+/** Posição do próximo a jogar, saltando quem desistiu antes da sua vez. Igual a order.length se não houver. */
+function nextIndex(round: Round): number {
+  let i = round.currentIndex + 1;
+  while (i < round.order.length && round.status[round.order[i]] === 'quit') i++;
+  return i;
+}
+
+/** Próximo jogador que ainda vai jogar nesta ronda (null se for o último ou se o próximo já ganhou sem jogar). */
+export function nextPlayerId(round: Round): string | null {
+  return nextIsWalkover(round) ? null : round.order[nextIndex(round)] ?? null;
+}
+
 export function currentPlayerId(round: Round): string | null {
   return round.order[round.currentIndex] ?? null;
 }
@@ -82,7 +99,7 @@ export function drawCard(round: Round): Round {
 
   let next: PlayerStatus = 'playing';
   const best = scoreToBeat(round)?.halves ?? null;
-  const isLast = round.currentIndex === round.order.length - 1;
+  const isLast = nextIndex(round) >= round.order.length;
   if (total > LIMIT_HALVES) next = 'bust';
   else if (total === LIMIT_HALVES) next = 'max';
   // Baralho esgotado: o jogador fica com o que tem (decisão documentada no README).
@@ -132,7 +149,7 @@ export function canStand(round: Round): boolean {
 export function advance(round: Round): Round {
   if (isRoundOver(round)) throw new GameRuleError('A ronda já terminou.');
   if (!isTurnClosed(round)) throw new GameRuleError('O jogador ainda está a jogar.');
-  const currentIndex = round.currentIndex + 1;
+  const currentIndex = nextIndex(round);
   const nextId = round.order[currentIndex];
   if (nextId && nextIsWalkover(round)) {
     // Todos os anteriores rebentaram e só falta um: já ganhou, não precisa de jogar.
@@ -147,7 +164,7 @@ export function settleWalkover(round: Round): Round {
   const id = currentPlayerId(round);
   const last = round.currentIndex === round.order.length - 1;
   if (!id || !last || round.status[id] !== 'playing' || round.hands[id].length > 0) return round;
-  if (!round.order.slice(0, -1).every((p) => round.status[p] === 'bust')) return round;
+  if (!round.order.slice(0, -1).every((p) => isOut(round.status[p]))) return round;
   return { ...round, currentIndex: round.order.length, status: { ...round.status, [id]: 'stood' } };
 }
 
@@ -158,9 +175,24 @@ export function settleWalkover(round: Round): Round {
  * último também já tiver rebentado, o que deixa de poder acontecer.
  */
 export function nextIsWalkover(round: Round): boolean {
-  const next = round.currentIndex + 1;
-  if (next !== round.order.length - 1) return false;
-  return round.order.slice(0, next).every((id) => round.status[id] === 'bust');
+  const next = round.order[nextIndex(round)];
+  return next !== undefined && round.order.every((id) => id === next || isOut(round.status[id]));
+}
+
+/**
+ * Um jogador desiste desta ronda, seja a sua vez ou não: perde, mesmo que já tivesse parado.
+ * Se só sobrar um, a ronda acaba logo e esse ganha.
+ */
+export function forfeit(round: Round, playerId: string): Round {
+  if (isRoundOver(round) || !round.order.includes(playerId) || round.status[playerId] === 'quit') return round;
+  const quitted: Round = { ...round, status: { ...round.status, [playerId]: 'quit' } };
+  const alive = round.order.filter((id) => !isOut(quitted.status[id]));
+  if (alive.length <= 1) {
+    const status = { ...quitted.status };
+    for (const id of alive) if (status[id] === 'waiting' || status[id] === 'playing') status[id] = 'stood';
+    return { ...quitted, status, currentIndex: round.order.length };
+  }
+  return currentPlayerId(round) === playerId ? advance(quitted) : quitted;
 }
 
 // ---------------------------------------------------------------------------
@@ -180,11 +212,12 @@ export function computeResult(round: Round): RoundResult {
   const position = (id: string) => round.order.indexOf(id);
 
   const valid = entries
-    .filter((e) => e.status !== 'bust')
+    .filter((e) => !isOut(e.status))
     .sort((a, b) => b.halves - a.halves || position(a.playerId) - position(b.playerId));
   const busted = entries
     .filter((e) => e.status === 'bust')
     .sort((a, b) => a.halves - b.halves || position(a.playerId) - position(b.playerId));
+  const quitters = entries.filter((e) => e.status === 'quit');
 
   const best = valid.length > 0 ? valid[0].halves : null;
   const winners = best === null ? [] : valid.filter((e) => e.halves === best).map((e) => e.playerId);
@@ -192,7 +225,7 @@ export function computeResult(round: Round): RoundResult {
   return {
     number: round.number,
     order: round.order,
-    ranking: [...valid, ...busted],
+    ranking: [...valid, ...busted, ...quitters],
     winners,
     busted: busted.map((e) => e.playerId),
     ...(round.double ? { double: true } : {}),
@@ -260,7 +293,10 @@ export function recordResult(match: Match): Match {
     return { ...match, pendingTie: { stages, contenders: stage.winners } };
   }
   if (stage.winners.length === 0 && level > 0) {
-    return { ...match, pendingTie: { stages, contenders: round.order } };
+    const left = round.order.filter((id) => round.status[id] !== 'quit');
+    if (left.length > 1) return { ...match, pendingTie: { stages, contenders: left } };
+    // Os outros desistiram: ganha quem ficou, mesmo tendo rebentado.
+    stage.winners = left;
   }
   const main = stages[0];
   const final: RoundResult = { ...main, winners: stage.winners };
@@ -300,15 +336,26 @@ export function startTiebreak(match: Match, rng: Rng = Math.random): Match {
 export const DOUBLE_CHANCE = 0.2;
 
 /**
- * Ordem da ronda seguinte a um resultado. Quem chegou entretanto joga primeiro:
- * assim o vencedor continua em último e ninguém ganha vantagem por chegar tarde.
+ * Ordem da ronda seguinte a um resultado. `lineup` diz quem joga (por omissão, os mesmos).
+ * Quem não esteve na ronda anterior (chegou agora ou volta de uma pausa) joga primeiro:
+ * assim o vencedor continua em último e ninguém ganha vantagem por ter estado fora.
  */
-export function upcomingOrder(result: RoundResult, newcomers: readonly string[] = []): string[] {
-  return [...newcomers, ...nextOrder(result.order, result.winners)];
+export function upcomingOrder(result: RoundResult, lineup: readonly string[] = result.order): string[] {
+  const joining = lineup.filter((id) => !result.order.includes(id));
+  return [...joining, ...nextOrder(result.order, result.winners).filter((id) => lineup.includes(id))];
 }
 
-/** Começa a ronda seguinte com a nova ordem (vencedor em último), já com quem chegou entretanto. */
-export function startNextRound(match: Match, rng: Rng = Math.random, doubleChance = 0, newcomers: Player[] = []): Match {
+/** Quem jogou a ronda atual. Num desempate, `round.order` só tem os empatados. */
+export function roundPlayers(match: Match): string[] {
+  if (match.pendingTie) return match.pendingTie.stages[0].order;
+  const last = match.history[match.history.length - 1];
+  return last?.number === match.round.number ? last.order : match.round.order;
+}
+
+/** Começa a ronda seguinte com a nova ordem (vencedor em último). `lineup` diz quem a joga; por omissão, os mesmos. */
+export function startNextRound(match: Match, rng: Rng = Math.random, doubleChance = 0, lineup?: Player[]): Match {
+  const known = new Set(match.players.map((p) => p.id));
+  const newcomers = (lineup ?? []).filter((p) => !known.has(p.id));
   if (match.players.length + newcomers.length > MAX_PLAYERS) {
     throw new GameRuleError(`O máximo é ${MAX_PLAYERS} jogadores.`);
   }
@@ -316,7 +363,7 @@ export function startNextRound(match: Match, rng: Rng = Math.random, doubleChanc
   if (recorded.pendingTie) throw new GameRuleError('Há um empate por resolver: joga primeiro o desempate.');
   const result = recorded.history[recorded.history.length - 1];
   // A ordem base é a da ronda principal (o desempate só tem os empatados).
-  const order = upcomingOrder(result, newcomers.map((p) => p.id));
+  const order = upcomingOrder(result, lineup?.map((p) => p.id));
   const round = createRound(match.round.number + 1, order, rng);
   // Nunca duas duplas seguidas: perde a graça e pesa demasiado.
   const double = doubleChance > 0 && !result.double && rng() < doubleChance;
@@ -390,7 +437,7 @@ export function scoreToBeat(round: Round): { halves: number; playerIds: string[]
   let best = -1;
   let ids: string[] = [];
   for (const id of round.order.slice(0, round.currentIndex)) {
-    if (round.status[id] === 'bust') continue;
+    if (isOut(round.status[id])) continue;
     const h = round.hands[id].reduce((s, c) => s + c.halves, 0);
     if (h > best) {
       best = h;
@@ -433,6 +480,8 @@ export function matchStats(match: Match): MatchStats {
       if (entry && entry.cards.length === 0 && id in walkovers) walkovers[id]++;
     }
     for (const p of match.players) {
+      // Uma pausa não interrompe a sequência.
+      if (!result.order.includes(p.id)) continue;
       run[p.id] = result.winners.includes(p.id) ? run[p.id] + 1 : 0;
       streaks[p.id] = Math.max(streaks[p.id], run[p.id]);
     }

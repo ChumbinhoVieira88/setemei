@@ -1,20 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { canStand, currentPlayerId, minToStand, nextIsWalkover, unseenCards } from '../game/engine';
+import { canStand, currentPlayerId, minToStand, nextPlayerId, unseenCards } from '../game/engine';
 import { bustProbability, formatHalves, handHalves, perfectProbability } from '../game/scoring';
 import type { Match } from '../game/types';
-import { formatPercent, joinNames } from '../i18n/pt';
+import { formatPercent } from '../i18n/pt';
 import { roundPhrase } from '../i18n/roundPhrases';
 import { onlineConfigured } from '../online/config';
 import { inviteLink, shareInvite } from '../online/invite';
 import { useOnline } from '../online/OnlineContext';
 import { MIN_PLAYERS } from '../game/engine';
-import { newcomersOf, turnKeyOf, type PublicRoom } from '../online/protocol';
+import { lineupOf, turnKeyOf, type PublicRoom } from '../online/protocol';
 import { useGame } from '../state/GameContext';
 import { Button } from '../ui/components/Button';
+import { BigMoments } from '../ui/components/BigMoments';
 import { Avatar, ConfirmDialog, Screen, SectionTitle } from '../ui/components/common';
 import { QRCode } from '../ui/components/QRCode';
+import { SeatControls, SeatNotes } from '../ui/components/Seats';
 import { ReactionBar, ReactionsOverlay } from '../ui/components/Reactions';
 import { ScoreMeter } from '../ui/components/ScoreMeter';
 import { DRAW_COOLDOWN_MS, Hand, ToBeat, Outcome, PlayersStrip, StatusPill, vibrate } from '../ui/components/table';
@@ -26,6 +28,16 @@ import { SummaryView } from './SummaryScreen';
 const NOT_FOUND_MS = 9000;
 
 export function OnlineScreen() {
+  const { room, myId } = useOnline();
+  return (
+    <View style={{ flex: 1 }}>
+      <OnlineRoom />
+      <BigMoments room={room} myId={myId} />
+    </View>
+  );
+}
+
+function OnlineRoom() {
   const { dispatch } = useGame();
   const online = useOnline();
   const { session, room, myId } = online;
@@ -153,22 +165,28 @@ export function OnlineScreen() {
             <>
               <RoomBadge room={room} kind={online.transportKind} status={online.status} invite />
               <HostSilent />
-              <NewcomersNote room={room} myId={myId} />
+              <SeatNotes room={room} myId={myId} />
               <MyVerdict match={room.match} myId={myId} />
             </>
           }
-          newcomers={newcomersOf(room).filter((p) => p.connected)}
+          lineup={lineupOf(room)}
           overlay={<ReactionsOverlay players={room.players} />}
           footer={
             <>
               {inRoom && <ReactionBar />}
+              <SeatControls room={room} myId={myId} />
               {isHost ? (
                 <View style={{ flexDirection: 'row', gap: 12 }}>
                   <Button label="Fechar sala" variant="secondary" style={{ flex: 1 }} onPress={() => setConfirmLeave(true)} />
                   {room.match.pendingTie ? (
                     <Button label="Jogar desempate" style={{ flex: 1.6 }} onPress={() => online.host({ t: 'host:tiebreak' })} />
                   ) : (
-                    <Button label="Nova ronda" style={{ flex: 1.6 }} onPress={() => online.host({ t: 'host:nextRound' })} />
+                    <Button
+                      label={lineupOf(room).length < MIN_PLAYERS ? 'Faltam jogadores' : 'Nova ronda'}
+                      disabled={lineupOf(room).length < MIN_PLAYERS}
+                      style={{ flex: 1.6 }}
+                      onPress={() => online.host({ t: 'host:nextRound' })}
+                    />
                   )}
                 </View>
               ) : (
@@ -279,25 +297,6 @@ function MyVerdict({ match, myId }: { match: Match; myId: string | null }) {
   );
 }
 
-/** Quem chegou a meio da partida: diz-lhe quando joga e avisa a mesa. */
-function NewcomersNote({ room, myId }: { room: PublicRoom; myId: string | null }) {
-  const waiting = newcomersOf(room);
-  if (waiting.length === 0 || !room.match) return null;
-  const others = waiting.filter((p) => p.id !== myId).map((p) => p.name);
-  return (
-    <View style={styles.newcomers}>
-      {others.length < waiting.length && (
-        <Text style={styles.newcomersText}>Já estás na sala! Jogas a partir da ronda {room.match.round.number + 1}.</Text>
-      )}
-      {others.length > 0 && (
-        <Text style={styles.newcomersText}>
-          {joinNames(others)} {others.length > 1 ? 'entram' : 'entra'} na próxima ronda.
-        </Text>
-      )}
-    </View>
-  );
-}
-
 /** Aviso para os jogadores: sem o anfitrião, os toques não têm efeito. */
 function HostSilent() {
   const { hostSilent } = useOnline();
@@ -401,8 +400,7 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
     online.act('draw', turnKey);
   };
 
-  const nextId = round.order[round.currentIndex + 1];
-  const nextPlayer = nextId && !nextIsWalkover(round) ? players.get(nextId) : undefined;
+  const nextPlayer = players.get(nextPlayerId(round) ?? '');
   const turnClosed = status !== 'playing';
   const risk = bustProbability(halves, deckLeft);
   const perfect = perfectProbability(halves, deckLeft);
@@ -432,12 +430,14 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
           <Button label="Parar" variant="secondary" style={{ flex: 1 }} disabled={!canStand(round)} onPress={() => online.act('stand', turnKey)} />
           <Button label="Pedir carta" style={{ flex: 1.4 }} onPress={draw} disabled={deckLeft.length === 0} />
         </View>
+        <SeatControls room={room} myId={myId} />
       </>
     );
   } else {
     footer = (
       <View style={{ gap: 8 }}>
         {room.players.some((p) => p.id === myId) && <ReactionBar />}
+        <SeatControls room={room} myId={myId} />
         <Text style={styles.waiting}>
           {current ? (turnClosed ? `${current.name} está a ver o resultado…` : `${current.name} está a jogar…`) : ''}
         </Text>
@@ -466,7 +466,7 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
         <InviteButton code={room.code} />
       </View>
       <HostSilent />
-      <NewcomersNote room={room} myId={myId} />
+      <SeatNotes room={room} myId={myId} />
       <PlayersStrip match={match} offline={offline} meId={myId} />
 
       {mine && status === 'playing' && hand.length === 0 && (
@@ -531,8 +531,6 @@ const styles = StyleSheet.create({
   verdictLost: { backgroundColor: '#2A0F15', borderColor: colors.bordeauxBright },
   verdictIcon: { fontSize: 34 },
   verdictText: { color: colors.text, fontFamily: fonts.brand, fontSize: 22, fontWeight: '800', flexShrink: 1 },
-  newcomers: { paddingVertical: 6 },
-  newcomersText: { color: colors.goldBright, fontSize: 14, textAlign: 'center' },
   inviteBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 20 },
   inviteDialog: { width: '100%', maxWidth: 400, gap: 10 },
   hostSilent: { color: colors.goldBright, fontSize: 14, textAlign: 'center', paddingVertical: 6 },

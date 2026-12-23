@@ -1,5 +1,5 @@
 /** Reações rápidas: efémeras, vão direto a todos os telemóveis e não passam pelas regras do jogo. */
-export const REACTIONS = ['😂', '🔥', '🥃'] as const;
+export const REACTIONS = ['😂', '🔥', '🥃', '😭', '🖕'] as const;
 
 export type ReactionEmoji = (typeof REACTIONS)[number];
 

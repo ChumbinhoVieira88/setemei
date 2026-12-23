@@ -24,7 +24,8 @@ export type PlayerStatus =
   | 'playing' // é a vez dele
   | 'stood' // parou voluntariamente
   | 'max' // fez exatamente 7,5 (bloqueado)
-  | 'bust'; // passou de 7,5 (eliminado)
+  | 'bust' // passou de 7,5 (eliminado)
+  | 'quit'; // desistiu a meio (só nas salas online)
 
 export interface Player {
   id: string;

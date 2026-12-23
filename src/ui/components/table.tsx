@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { formatHalves, handHalves } from '../../game/scoring';
-import { scoreToBeat } from '../../game/engine';
+import { isOut, scoreToBeat } from '../../game/engine';
 import type { Card, Match, Player, PlayerStatus, Round } from '../../game/types';
 import { softChallenges, statusLabel, statusShort } from '../../i18n/pt';
 import type { Settings } from '../../state/GameContext';
@@ -109,7 +109,7 @@ export function ToBeat({ round, players }: { round: Round; players: Map<string, 
   const best = scoreToBeat(round);
   const anyPlayed = round.currentIndex > 0;
   if (!anyPlayed) return <Text style={styles.beatChip}>Primeiro a jogar</Text>;
-  if (!best) return <Text style={styles.beatChip}>Todos rebentaram até agora</Text>;
+  if (!best) return <Text style={styles.beatChip}>Ninguém se safou até agora</Text>;
   const names = best.playerIds.map((id) => players.get(id)?.name ?? '?');
   return (
     <Text style={styles.beatChip} numberOfLines={1}>
@@ -139,19 +139,20 @@ export function PlayersStrip({ match, offline, meId }: { match: Match; offline?:
         const st = round.status[id];
         const active = i === round.currentIndex;
         const done = st === 'stood' || st === 'max' || st === 'bust';
+        const out = isOut(st);
         return (
           <View
             key={id}
             style={[styles.chip, active && { borderColor: playerColors[p.colorIndex % playerColors.length], backgroundColor: colors.feltLight }]}
             accessibilityLabel={`${p.name}: ${statusLabel[st]}${done ? `, ${formatHalves(handHalves(round.hands[id]))}` : ''}`}
           >
-            <Avatar player={p} size={28} dim={st === 'bust'} />
+            <Avatar player={p} size={28} dim={out} />
             <View>
               <Text style={styles.chipName} numberOfLines={1}>
                 {p.name}
                 {meId === id ? ' (tu)' : ''}
               </Text>
-              <Text style={[styles.chipStatus, st === 'bust' && { color: colors.bordeauxBright }, st === 'max' && { color: colors.goldBright }]}>
+              <Text style={[styles.chipStatus, out && { color: colors.bordeauxBright }, st === 'max' && { color: colors.goldBright }]}>
                 {offline?.has(id) ? '⚠︎ sem ligação' : done ? `${formatHalves(handHalves(round.hands[id]))} · ${statusShort[st]}` : statusShort[st]}
               </Text>
             </View>
