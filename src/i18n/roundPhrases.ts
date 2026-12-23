@@ -57,7 +57,7 @@ export const roundPhrases = {
     'Diz adeus à tua coordenação motora.',
     'Abre a boca e fecha os olhos.',
     'Vá, que isto não se evapora.',
-    'Com amigos destes e cartas dessas, só bebendo.',
+    'Com amigos destes e cartas dessas, só a beber.',
     'A culpa é das cartas, claro. Bebe.',
     'Tanta concentração para isto?',
     'Sabias que também se pode ganhar?',
@@ -301,6 +301,77 @@ export const roundPhrases = {
     'Oferta da casa: uma vitória.',
     'Não fizeste nada e fizeste-o muito bem.',
   ],
+  /** Desistiu: aparece em gigante nos telemóveis de todos. */
+  quit: [
+    'Fugir também é um desporto.',
+    'Nem a tua sombra quer ficar contigo.',
+    'A bandeira branca fica-te bem.',
+    'Desistir é a tua especialidade.',
+    'Tanta conversa para isto?',
+    'As galinhas mandam cumprimentos.',
+    'A coragem ficou em casa a ver televisão.',
+    'Foi bonito enquanto fingiste que jogavas.',
+    'Alguém chame um táxi para essa dignidade.',
+    'O baralho ganhou por falta de comparência.',
+    'Até o copo ficou com vergonha alheia.',
+    'Desististe tu ou foi o teu fígado?',
+    'Fica para a história: a fuga do ano.',
+    'Um aplauso lento, por favor.',
+    'Quem foge do shot bebe a dobrar. Devia ser regra.',
+    'Isto não é o fim. É só muito triste.',
+    'A mesa ficou mais vazia. Mal se notou.',
+    'Guarda as desculpas para amanhã.',
+    'Medalha de participação a caminho.',
+    'Diz adeus à tua reputação.',
+    'A tua carreira durou menos do que o gelo no copo.',
+    'Bateste em retirada com classe nenhuma.',
+    'Agora podes ir contar que quase ganhavas.',
+    'Se desistir desse pontos, eras lenda.',
+    'Vai lá, que o sofá está à tua espera.',
+  ],
+  /** Está em pausa: vão passando enquanto espera. */
+  pause: [
+    'Tens medo da pinga?',
+    'Vai beber, para ganhar coragem!',
+    'Pausa? Isto não é o ginásio.',
+    'A tua avó aguentava mais uma ronda.',
+    'Foste à casa de banho ou fugiste?',
+    'O copo está a perguntar por ti.',
+    'Descansa, descansa. A pinga não foge.',
+    'Isso é cansaço ou é medinho?',
+    'Quem pausa também devia beber.',
+    'Olha os outros a divertirem-se. Que inveja, hã?',
+    'Já passou o susto?',
+    'Bebe um copo de água e volta para a guerra.',
+    'Há quem jogue e há quem fique a ver.',
+    'O teu lugar está a arrefecer.',
+    'Estás em pausa ou em modo de poupança de energia?',
+    'Medricas! Volta para a mesa.',
+    'O fígado pediu férias, foi?',
+    'Nem o Ronaldo descansa tanto no banco.',
+    'Estás a aquecer ou já arrefeceste de vez?',
+    'A pinga não morde. Quase nunca.',
+    'Tanta pausa, até o telemóvel adormece.',
+    'Volta, que sem ti ninguém perde como deve ser.',
+    'Isto não é uma maratona. Ou é?',
+    'Já podes sair de baixo da mesa.',
+    'Queres um chazinho e uma mantinha?',
+    'Do banco também se vê bem a vergonha.',
+    'Se é para descansar, ao menos serve os copos.',
+    'A mesa está a falar mal de ti.',
+    'Foste buscar coragem? Traz para todos.',
+    'Estás a contar carneirinhos ou shots?',
+    'Que falta de sede é essa?',
+    'Cada minuto de pausa conta como medo.',
+    'O botão de voltar não dá choque.',
+    'Ouviste? Era o teu shot a chorar.',
+    'Tens atestado médico para essa pausa?',
+    'Volta lá, que a noite ainda é uma criança.',
+    'Quem tem medo da pinga compra um gato.',
+    'Pausa tática? Pois, pois.',
+    'Até as pedras do gelo já desistiram de esperar.',
+    'Anda, que prometemos rir só um bocadinho.',
+  ],
 } as const;
 
 export type PhraseKind = keyof typeof roundPhrases;
@@ -310,6 +381,7 @@ function kindFor(result: RoundResult, playerId: string): PhraseKind {
     const decisive = result.tiebreaks?.at(-1) ?? result;
     return decisive.ranking.find((e) => e.playerId === playerId)?.cards.length === 0 ? 'walkover' : 'won';
   }
+  if (result.ranking.find((e) => e.playerId === playerId)?.status === 'quit') return 'quit';
   if (result.double) return 'double';
   return result.busted.includes(playerId) ? 'bust' : 'lost';
 }
@@ -326,6 +398,12 @@ function rngFrom(seed: string): () => number {
   };
 }
 
+/** Frase para gozar com quem desistiu: igual em todos os telemóveis. */
+export function quitPhrase(matchId: string, playerId: string, round: number): string {
+  const list = roundPhrases.quit;
+  return list[Math.floor(rngFrom(`${matchId}:${playerId}:${round}`)() * list.length)];
+}
+
 /**
  * Frase da última ronda registada para um jogador, ou null se não a jogou.
  *
@@ -337,6 +415,8 @@ export function roundPhrase(match: Pick<Match, 'id' | 'history'>, playerId: stri
   const result = match.history.at(-1);
   if (!result?.order.includes(playerId)) return null;
   const kind = kindFor(result, playerId);
+  const shotsLost = result.double ? 2 : 1;
+  if (kind === 'quit') return { text: quitPhrase(match.id, playerId, result.number), won: false, shots: shotsLost };
   let used = 0;
   for (const r of match.history) {
     for (const id of r.order) {
@@ -348,5 +428,5 @@ export function roundPhrase(match: Pick<Match, 'id' | 'history'>, playerId: stri
   const lap = Math.floor(used / list.length);
   const order = shuffle([...list], rngFrom(`${match.id}:${kind}:${lap}`));
   const won = kind === 'won' || kind === 'walkover';
-  return { text: order[used % list.length], won, shots: won ? 0 : result.double ? 2 : 1 };
+  return { text: order[used % list.length], won, shots: won ? 0 : shotsLost };
 }

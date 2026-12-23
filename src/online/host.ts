@@ -8,6 +8,7 @@ import {
   createMatch,
   currentPlayerId,
   drawCard,
+  forfeit,
   GameRuleError,
   isRoundOver,
   MAX_PLAYERS,
@@ -21,7 +22,7 @@ import {
 } from '../game/engine';
 import type { Match, Player } from '../game/types';
 import { avatars, playerColors } from '../ui/theme';
-import { newcomersOf, turnKeyOf, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
+import { lineupOf, newcomersOf, turnKeyOf, type SeatWish, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
 
 /** Sem mensagens de um jogador durante este tempo, aparece como desligado. */
 export const PRESENCE_TIMEOUT_MS = 12_000;
@@ -44,6 +45,7 @@ export type HostEvent =
   | ClientMessage
   | { t: 'host:start' }
   | { t: 'host:act'; action: 'draw' | 'stand' | 'advance' }
+  | { t: 'host:seat'; want: SeatWish }
   | { t: 'host:skip' }
   | { t: 'host:kick'; clientId: string }
   | { t: 'host:nextRound' }
@@ -84,7 +86,7 @@ function removePlayer(room: HostRoom, id: string): HostRoom {
   return bump(room, { players: room.players.filter((p) => p.id !== id), secrets });
 }
 
-function toPlayer({ connected: _c, isHost: _h, ...player }: RoomPlayer): Player {
+function toPlayer({ connected: _c, isHost: _h, seat: _s, quitRound: _q, ...player }: RoomPlayer): Player {
   return player;
 }
 
@@ -106,6 +108,29 @@ function applyTurn(room: HostRoom, playerId: string, action: 'draw' | 'stand' | 
   const round =
     action === 'draw' ? drawCard(m.round) : action === 'stand' ? advance(stand(m.round)) : advance(m.round);
   return settle(room, { ...m, round });
+}
+
+/** Pausar vale a partir da ronda seguinte; desistir tem efeito já; voltar é na ronda seguinte. */
+function takeSeat(room: HostRoom, playerId: string, want: SeatWish, rng: Rng): HostRoom {
+  const m = room.match;
+  const me = room.players.find((p) => p.id === playerId);
+  if (!m || !me || (room.phase !== 'playing' && room.phase !== 'results')) return room;
+  if ((me.seat ?? 'play') === want || (me.seat === 'quit' && want === 'pause')) return room;
+  const { seat: _seat, ...active } = me;
+  const next: RoomPlayer =
+    want === 'play' ? active : want === 'pause' ? { ...active, seat: 'pause' } : { ...active, seat: 'quit', quitRound: m.round.number };
+  const seated = bump(room, { players: room.players.map((p) => (p.id === playerId ? next : p)) });
+  if (want !== 'quit') return seated;
+
+  if (room.phase === 'playing') return settle(seated, { ...m, round: forfeit(m.round, playerId) });
+  const tie = m.pendingTie;
+  if (!tie?.contenders.includes(playerId)) return seated;
+  if (tie.contenders.length > 2) {
+    return { ...seated, match: { ...m, pendingTie: { ...tie, contenders: tie.contenders.filter((id) => id !== playerId) } } };
+  }
+  // Desistiu antes de um desempate a dois: o outro ganha-o sem jogar.
+  const tiebreak = startTiebreak(m, rng);
+  return settle(seated, { ...tiebreak, round: forfeit(tiebreak.round, playerId) });
 }
 
 function withPresence(room: HostRoom, now: number): HostRoom {
@@ -132,7 +157,7 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
   if (room.phase === 'closed') return { room };
 
   // Mensagens de clientes: autenticar primeiro.
-  if (event.t === 'hello' || event.t === 'act' || event.t === 'bye') {
+  if (event.t === 'hello' || event.t === 'act' || event.t === 'seat' || event.t === 'bye') {
     const known = room.secrets[event.clientId];
     if (known !== undefined && known !== event.secret) return { room };
   }
@@ -189,6 +214,12 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
       return { room: applyTurn({ ...room, lastSeen }, event.clientId, event.action, event.turnKey) };
     }
 
+    case 'seat':
+      return { room: takeSeat({ ...room, lastSeen: { ...room.lastSeen, [event.clientId]: now } }, event.clientId, event.want, rng) };
+
+    case 'host:seat':
+      return { room: takeSeat(room, room.hostId, event.want, rng) };
+
     case 'host:act':
       return { room: applyTurn(room, room.hostId, event.action) };
 
@@ -226,9 +257,7 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
 
     case 'host:nextRound': {
       if (room.phase !== 'results' || !room.match) return { room };
-      // Quem perdeu a ligação antes de jogar fica à espera, para não atrasar a mesa.
-      const newcomers = newcomersOf(room).filter((p) => p.connected).map(toPlayer);
-      return { room: bump(room, { phase: 'playing', match: startNextRound(room.match, rng, DOUBLE_CHANCE, newcomers) }) };
+      return { room: bump(room, { phase: 'playing', match: startNextRound(room.match, rng, DOUBLE_CHANCE, lineupOf(room).map(toPlayer)) }) };
     }
 
     case 'host:tiebreak': {

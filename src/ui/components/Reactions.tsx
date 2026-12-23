@@ -94,9 +94,10 @@ function FlyingReaction({ item, onEnd }: { item: Flying; onEnd: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', justifyContent: 'center', gap: 12 },
+  bar: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
   button: {
-    width: 56,
+    flex: 1,
+    maxWidth: 58,
     height: 46,
     borderRadius: radius.pill,
     alignItems: 'center',

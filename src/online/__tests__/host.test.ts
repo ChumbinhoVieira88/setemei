@@ -2,7 +2,7 @@ import { makeCard, seededRng } from '../../game/deck';
 import { currentPlayerId, lossesByPlayer } from '../../game/engine';
 import type { Card } from '../../game/types';
 import { createHostRoom, hostReducer, PRESENCE_TIMEOUT_MS, toPublic, type HostEvent, type HostRoom } from '../host';
-import { generateRoomCode, isValidRoomCode, newcomersOf, normalizeRoomCode, turnKeyOf, type Profile } from '../protocol';
+import { generateRoomCode, isValidRoomCode, joiningOf, newcomersOf, normalizeRoomCode, turnKeyOf, type Profile } from '../protocol';
 import { createReactionGate } from '../reactions';
 
 const prof = (name: string): Profile => ({ name, avatar: '🦊', colorIndex: 0 });
@@ -132,6 +132,132 @@ describe('Entrar a meio da partida', () => {
     for (let i = 0; i < 10; i++) r = run(r, hello(`p${i}`, `P${i}`));
     r = run(r, { t: 'host:start' });
     expect(hostReducer(r, hello('x', 'X')).reject?.reason).toMatch(/cheia/);
+  });
+});
+
+describe('Desistir e pausar', () => {
+  const seat = (id: string, want: 'play' | 'pause' | 'quit'): HostEvent =>
+    id === 'h' ? { t: 'host:seat', want } : { t: 'seat', clientId: id, secret: `s-${id}`, want };
+  const move = (r: HostRoom, id: string, action: 'draw' | 'stand' | 'advance'): HostEvent =>
+    id === 'h' ? { t: 'host:act', action } : act(r, id, action);
+  const start = (...ids: string[]) =>
+    run(createHostRoom('ABCD', 'h', prof('H')), ...ids.map((id) => hello(id, id.toUpperCase())), { t: 'host:start' });
+  const current = (r: HostRoom) => currentPlayerId(r.match!.round);
+  const last = (r: HostRoom) => r.match!.history.at(-1)!;
+
+  it('desistir na sua vez passa a vez, conta como derrota e tira das rondas seguintes', () => {
+    let r = start('a', 'b');
+    const [x, y, z] = r.match!.round.order;
+    r = run(r, seat(x, 'quit'));
+    expect(current(r)).toBe(y);
+    expect(r.players.find((p) => p.id === x)).toMatchObject({ seat: 'quit', quitRound: 1 });
+    r = rig(r, [makeCard('5', 'copas'), makeCard('6', 'copas')]);
+    r = run(r, move(r, y, 'draw'), move(r, y, 'stand'));
+    r = run(r, move(r, z, 'draw'), move(r, z, 'advance'));
+    expect(r.phase).toBe('results');
+    expect(last(r).winners).toEqual([z]);
+    expect(last(r).busted).toEqual([]);
+    expect(lossesByPlayer(r.match!)).toEqual({ [x]: 1, [y]: 1, [z]: 0 });
+    r = run(r, { t: 'host:nextRound' });
+    expect(r.match!.round.order).toEqual([y, z]);
+  });
+
+  it('desistir antes da sua vez: é saltado quando lá chega', () => {
+    let r = start('a', 'b');
+    const [x, y, z] = r.match!.round.order;
+    r = run(r, seat(y, 'quit'));
+    expect(current(r)).toBe(x);
+    r = rig(r, [makeCard('5', 'copas')]);
+    r = run(r, move(r, x, 'draw'), move(r, x, 'stand'));
+    expect(current(r)).toBe(z);
+  });
+
+  it('desistir depois de ter parado anula a pontuação a bater', () => {
+    let r = start('a', 'b');
+    const [x, y] = r.match!.round.order;
+    r = rig(r, [makeCard('7', 'copas'), makeCard('2', 'copas')]);
+    r = run(r, move(r, x, 'draw'), move(r, x, 'stand'), seat(x, 'quit'));
+    r = run(r, move(r, y, 'draw'), move(r, y, 'stand'));
+    expect(r.match!.round.status[y]).toBe('stood');
+  });
+
+  it('a dois, quem fica ganha logo; sem adversários não há nova ronda', () => {
+    let r = start('a');
+    const [x, y] = r.match!.round.order;
+    r = run(r, seat(y, 'quit'));
+    expect(r.phase).toBe('results');
+    expect(last(r).winners).toEqual([x]);
+    expect(run(r, { t: 'host:nextRound' }).phase).toBe('results');
+    r = run(r, seat(y, 'play'), { t: 'host:nextRound' });
+    expect(r.match!.round.order).toEqual([y, x]);
+  });
+
+  it('desistir num empate a dois dá a vitória ao outro; a três, os outros desempatam', () => {
+    const tie = (...ids: string[]) => {
+      let r = start(...ids);
+      while (r.phase === 'playing') r = run(r, { t: 'host:skip' });
+      return r;
+    };
+    let r = tie('a');
+    const [x, y] = r.match!.round.order;
+    r = run(r, seat(x, 'quit'));
+    expect(r.match!.pendingTie).toBeNull();
+    expect(last(r).winners).toEqual([y]);
+
+    r = tie('a', 'b');
+    const [p, q, s] = r.match!.round.order;
+    r = run(r, seat(p, 'quit'));
+    expect(r.match!.pendingTie!.contenders).toEqual([q, s]);
+    expect(run(r, { t: 'host:tiebreak' }).match!.round.order).toEqual([q, s]);
+  });
+
+  it('num desempate, se um rebenta e o outro desiste, ganha quem rebentou', () => {
+    let r = start('a');
+    while (r.phase === 'playing') r = run(r, { t: 'host:skip' });
+    r = run(r, { t: 'host:tiebreak' });
+    const [x, y] = r.match!.round.order;
+    r = rig(r, [makeCard('7', 'copas'), makeCard('7', 'paus')]);
+    r = run(r, move(r, x, 'draw'), move(r, x, 'draw'), seat(y, 'quit'));
+    expect(last(r).winners).toEqual([x]);
+  });
+
+  it('pausar: acaba a ronda, falha a seguinte sem shots e volta em primeiro', () => {
+    let r = start('a', 'b');
+    const [x, y, z] = r.match!.round.order;
+    r = run(r, seat(y, 'pause'));
+    expect(r.match!.round.order).toContain(y);
+    // x e y rebentam: z ganha sem jogar.
+    const bustNow = () => {
+      const id = current(r)!;
+      r = rig(r, [makeCard('7', 'copas'), makeCard('7', 'paus')]);
+      r = run(r, move(r, id, 'draw'), move(r, id, 'draw'));
+      r = run(r, move(r, id, 'advance'));
+    };
+    bustNow();
+    bustNow();
+    expect(last(r).winners).toEqual([z]);
+    r = run(r, { t: 'host:nextRound' });
+    expect(r.match!.round.order).toEqual([x, z]);
+    bustNow();
+    expect(lossesByPlayer(r.match!)).toEqual({ [x]: 2, [y]: 1, [z]: 0 });
+    r = run(r, seat(y, 'play'));
+    expect(joiningOf(r).map((p) => p.id)).toEqual([y]);
+    r = run(r, { t: 'host:nextRound' });
+    expect(r.match!.round.order).toEqual([y, x, z]);
+    expect(r.match!.players).toHaveLength(3);
+  });
+
+  it('voltar e desistir outra vez na mesma ronda não repete o espetáculo', () => {
+    let r = start('a', 'b');
+    r = run(r, seat('a', 'quit'));
+    const first = r.players.find((p) => p.id === 'a')!.quitRound;
+    r = run(r, seat('a', 'play'), seat('a', 'quit'));
+    expect(r.players.find((p) => p.id === 'a')!.quitRound).toBe(first);
+  });
+
+  it('ninguém pode desistir em nome de outro', () => {
+    const r = start('a', 'b');
+    expect(run(r, { t: 'seat', clientId: 'a', secret: 'errado', want: 'quit' })).toBe(r);
   });
 });
 

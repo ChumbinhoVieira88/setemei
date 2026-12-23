@@ -7,6 +7,7 @@
  * Vantagens: zero lógica no servidor, o mesmo motor testado do modo local,
  * e a ordem do baralho nunca sai do telemóvel do anfitrião.
  */
+import { roundPlayers } from '../game/engine';
 import type { Match, Player } from '../game/types';
 import type { Reaction } from './reactions';
 
@@ -43,6 +44,10 @@ export interface RoomPlayer extends Player {
   /** O id do jogador é o clientId do telemóvel dele. */
   connected: boolean;
   isHost: boolean;
+  /** Fora das próximas rondas até querer voltar. Sem valor = a jogar. */
+  seat?: 'pause' | 'quit';
+  /** Ronda em que desistiu pela última vez: quando muda, todos os telemóveis gozam com a pessoa. */
+  quitRound?: number;
 }
 
 /** Estado que o anfitrião difunde a todos. Não inclui a ordem do baralho. */
@@ -57,6 +62,9 @@ export interface PublicRoom {
 
 export type TurnAction = 'draw' | 'stand' | 'advance';
 
+/** O que um jogador quer fazer: voltar a jogar, ficar em pausa ou desistir. */
+export type SeatWish = 'play' | 'pause' | 'quit';
+
 export interface Profile {
   name: string;
   avatar: string;
@@ -67,6 +75,7 @@ export interface Profile {
 export type ClientMessage =
   | { t: 'hello'; clientId: string; secret: string; profile: Profile }
   | { t: 'act'; clientId: string; secret: string; action: TurnAction; turnKey: string }
+  | { t: 'seat'; clientId: string; secret: string; want: SeatWish }
   | { t: 'bye'; clientId: string; secret: string };
 
 /** Mensagens do anfitrião para os jogadores. */
@@ -79,7 +88,20 @@ export type PeerMessage = { t: 'react' } & Reaction;
 
 export type WireMessage = ClientMessage | HostMessage | PeerMessage;
 
-/** Quem entrou com a partida a decorrer e ainda não joga: entra na ronda seguinte. */
+/** Quem joga a próxima ronda: todos menos quem está em pausa, desistiu ou caiu antes de começar a jogar. */
+export function lineupOf(room: { players: RoomPlayer[]; match: Match | null }): RoomPlayer[] {
+  const known = new Set(room.match?.players.map((p) => p.id));
+  return room.players.filter((p) => !p.seat && (known.has(p.id) || p.connected));
+}
+
+/** Quem não joga a ronda atual mas entra na próxima (chegou agora ou volta de uma pausa). */
+export function joiningOf(room: { players: RoomPlayer[]; match: Match | null }): RoomPlayer[] {
+  if (!room.match) return [];
+  const now = roundPlayers(room.match);
+  return lineupOf(room).filter((p) => !now.includes(p.id));
+}
+
+/** Quem entrou com a partida a decorrer e ainda não jogou nenhuma ronda. */
 export function newcomersOf<P extends Player>(room: { players: P[]; match: Match | null }): P[] {
   if (!room.match) return [];
   const playing = new Set(room.match.players.map((p) => p.id));

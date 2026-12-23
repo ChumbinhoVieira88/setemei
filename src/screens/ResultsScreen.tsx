@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 
-import { currentResult, upcomingOrder } from '../game/engine';
+import { currentResult, isOut, upcomingOrder } from '../game/engine';
 import { formatHalves } from '../game/scoring';
 import type { Match, Player, RankingEntry } from '../game/types';
 import { joinNames } from '../i18n/pt';
@@ -57,7 +57,7 @@ export function ResultsView({
   onBack,
   backLabel = 'Menu',
   banner,
-  newcomers = [],
+  lineup,
   overlay,
 }: {
   match: Match;
@@ -65,8 +65,8 @@ export function ResultsView({
   onBack: () => void;
   backLabel?: string;
   banner?: React.ReactNode;
-  /** Salas online: quem chegou entretanto e entra na próxima ronda. */
-  newcomers?: Player[];
+  /** Salas online: quem joga a próxima ronda (há quem chegue, pause ou desista). */
+  lineup?: Player[];
   overlay?: React.ReactNode;
 }) {
   const { state } = useGame();
@@ -82,15 +82,16 @@ export function ResultsView({
 
   const tie = match.pendingTie ?? null;
   const level = result.tiebreak ?? 0;
-  const byId = new Map([...match.players, ...newcomers].map((p) => [p.id, p]));
+  const byId = new Map([...match.players, ...(lineup ?? [])].map((p) => [p.id, p]));
   const winners = result.winners.map((id) => byId.get(id)!);
-  const valid = result.ranking.filter((e) => e.status !== 'bust');
+  const valid = result.ranking.filter((e) => !isOut(e.status));
   const busted = result.ranking.filter((e) => e.status === 'bust');
-  const upcoming = upcomingOrder(result, newcomers.map((p) => p.id));
+  const quitters = result.ranking.filter((e) => e.status === 'quit');
+  const upcoming = upcomingOrder(result, lineup?.map((p) => p.id));
   const tiebreaks = result.tiebreaks ?? [];
   // Pontuação do vencedor: no último desempate, se houve.
   const decisive = tiebreaks.length > 0 ? tiebreaks[tiebreaks.length - 1] : result;
-  const bestHalves = decisive.ranking.find((e) => e.status !== 'bust')?.halves;
+  const bestHalves = decisive.ranking.find((e) => !isOut(e.status))?.halves;
   const title = tie
     ? level === 0
       ? `Ronda ${result.number} · empate`
@@ -144,6 +145,11 @@ export function ResultsView({
         <Row key={e.playerId} entry={e} player={byId.get(e.playerId)!} index={valid.length + i} />
       ))}
 
+      {quitters.length > 0 && <SectionTitle>Desistiram</SectionTitle>}
+      {quitters.map((e, i) => (
+        <Row key={e.playerId} entry={e} player={byId.get(e.playerId)!} index={valid.length + busted.length + i} />
+      ))}
+
       {tiebreaks.length > 0 && (
         <>
           <SectionTitle>Desempate{tiebreaks.length > 1 ? 's' : ''}</SectionTitle>
@@ -152,7 +158,7 @@ export function ResultsView({
               <Text style={styles.tbLabel}>{tb.tiebreak}.º</Text>
               <Text style={styles.tbText}>
                 {tb.ranking
-                  .map((e) => `${byId.get(e.playerId)!.name} ${e.status === 'bust' ? `rebentou (${formatHalves(e.halves)})` : formatHalves(e.halves)}`)
+                  .map((e) => `${byId.get(e.playerId)!.name} ${e.status === 'quit' ? 'desistiu' : e.status === 'bust' ? `rebentou (${formatHalves(e.halves)})` : formatHalves(e.halves)}`)
                   .join('  ·  ')}
               </Text>
             </View>
@@ -243,7 +249,7 @@ function Hero({
         {tie ? `Empate! ${joinNames(winners.map((w) => w.name))}` : `${winners[0].name} ganha${byTiebreak ? ' o desempate' : ''}!`}
       </Text>
       {walkover ? (
-        <Text style={styles.heroSub}>Os outros rebentaram: ganhou sem precisar de jogar.</Text>
+        <Text style={styles.heroSub}>Os outros ficaram pelo caminho: ganhou sem precisar de jogar.</Text>
       ) : (
         <Text style={styles.heroSub}>
           {tie ? 'Todos com' : 'Com'} <Text style={styles.heroScore}>{formatHalves(halves ?? 0)}</Text> pontos
@@ -258,7 +264,7 @@ function Row({ entry, player, position, winner, index }: { entry: RankingEntry; 
   useEffect(() => {
     Animated.timing(anim, { toValue: 1, duration: 260, delay: 120 + index * 70, useNativeDriver: true }).start();
   }, [anim, index]);
-  const bust = entry.status === 'bust';
+  const bust = isOut(entry.status);
   const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [24, 0] });
 
   return (
@@ -271,7 +277,7 @@ function Row({ entry, player, position, winner, index }: { entry: RankingEntry; 
           {winner ? '  👑' : ''}
         </Text>
         <Text style={[styles.score, bust && styles.scoreBust, entry.status === 'max' && { color: colors.goldBright }]}>
-          {formatHalves(entry.halves)}
+          {entry.status === 'quit' ? '🏳️' : formatHalves(entry.halves)}
         </Text>
       </View>
       <View style={styles.miniCards}>
