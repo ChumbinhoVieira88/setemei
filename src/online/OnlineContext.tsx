@@ -20,6 +20,10 @@ import { onReturnToForeground } from './visibility';
 
 /** Intervalo do "sinal de vida": o anfitrião reenvia o estado, os jogadores dizem olá. */
 const HEARTBEAT_MS = 3000;
+/** De quanto em quanto tempo o anfitrião verifica o tempo da jogada. */
+const CLOCK_MS = 250;
+/** Se o relógio falhar mais do que isto, o telemóvel do anfitrião esteve parado e ninguém podia jogar. */
+const CLOCK_FROZEN_MS = 2500;
 /** Sem notícias do anfitrião durante este tempo, avisamos os jogadores. */
 const HOST_SILENT_MS = 10_000;
 /** Depois de tanto tempo em segundo plano, a ligação pode estar morta sem o sabermos: religa. */
@@ -198,11 +202,20 @@ export function OnlineProvider({ children, transport = defaultTransport }: { chi
         t.send({ t: 'hello', clientId: identity.clientId, secret: identity.secret, profile: s.profile });
       }
     };
+    let lastClock = 0;
+    const clock = () => {
+      if (sessionRef.current?.role !== 'host') return;
+      const now = Date.now();
+      host({ t: 'host:clock', restart: now - lastClock > CLOCK_FROZEN_MS });
+      lastClock = now;
+    };
+    const clockTimer = setInterval(clock, CLOCK_MS);
     const first = setTimeout(beat, 300);
     const timer = setInterval(beat, HEARTBEAT_MS);
     return () => {
       clearTimeout(first);
       clearInterval(timer);
+      clearInterval(clockTimer);
       t.close();
       if (transportRef.current === t) transportRef.current = null;
     };

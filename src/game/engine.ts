@@ -48,14 +48,19 @@ export function createRound(number: number, order: string[], rng: Rng = Math.ran
 }
 
 /** Fora da ronda: rebentou ou desistiu. */
+/** Saiu da ronda sem rebentar: desistiu ou deixou acabar o tempo. */
+export function hasLeft(status: PlayerStatus): boolean {
+  return status === 'quit' || status === 'away';
+}
+
 export function isOut(status: PlayerStatus): boolean {
-  return status === 'bust' || status === 'quit';
+  return status === 'bust' || hasLeft(status);
 }
 
 /** Posição do próximo a jogar, saltando quem desistiu antes da sua vez. Igual a order.length se não houver. */
 function nextIndex(round: Round): number {
   let i = round.currentIndex + 1;
-  while (i < round.order.length && round.status[round.order[i]] === 'quit') i++;
+  while (i < round.order.length && hasLeft(round.status[round.order[i]])) i++;
   return i;
 }
 
@@ -183,9 +188,9 @@ export function nextIsWalkover(round: Round): boolean {
  * Um jogador desiste desta ronda, seja a sua vez ou não: perde, mesmo que já tivesse parado.
  * Se só sobrar um, a ronda acaba logo e esse ganha.
  */
-export function forfeit(round: Round, playerId: string): Round {
-  if (isRoundOver(round) || !round.order.includes(playerId) || round.status[playerId] === 'quit') return round;
-  const quitted: Round = { ...round, status: { ...round.status, [playerId]: 'quit' } };
+export function forfeit(round: Round, playerId: string, as: 'quit' | 'away' = 'quit'): Round {
+  if (isRoundOver(round) || !round.order.includes(playerId) || hasLeft(round.status[playerId])) return round;
+  const quitted: Round = { ...round, status: { ...round.status, [playerId]: as } };
   const alive = round.order.filter((id) => !isOut(quitted.status[id]));
   if (alive.length <= 1) {
     const status = { ...quitted.status };
@@ -217,7 +222,7 @@ export function computeResult(round: Round): RoundResult {
   const busted = entries
     .filter((e) => e.status === 'bust')
     .sort((a, b) => a.halves - b.halves || position(a.playerId) - position(b.playerId));
-  const quitters = entries.filter((e) => e.status === 'quit');
+  const quitters = entries.filter((e) => hasLeft(e.status));
 
   const best = valid.length > 0 ? valid[0].halves : null;
   const winners = best === null ? [] : valid.filter((e) => e.halves === best).map((e) => e.playerId);
@@ -234,13 +239,13 @@ export function computeResult(round: Round): RoundResult {
 }
 
 /**
- * Ordem da ronda seguinte: os vencedores passam para o fim (mantendo a ordem relativa
- * entre si) e os restantes mantêm a sua ordem relativa. Sem vencedor, a ordem mantém-se.
+ * Ordem da ronda seguinte. Os lugares são uma roda fixa: começa quem está a seguir a quem ganhou e
+ * dá-se a volta, por isso o vencedor joga em último. Sem vencedor, começa a mesma pessoa.
  */
-export function nextOrder(order: readonly string[], winners: readonly string[]): string[] {
-  if (winners.length === 0) return order.slice();
-  const w = new Set(winners);
-  return [...order.filter((id) => !w.has(id)), ...order.filter((id) => w.has(id))];
+export function nextOrder(seats: readonly string[], result: Pick<RoundResult, 'order' | 'winners'>): string[] {
+  const { order, winners } = result;
+  const start = winners.length > 0 ? seats.indexOf(winners[winners.length - 1]) + 1 : Math.max(0, seats.indexOf(order[0]));
+  return [...seats.slice(start), ...seats.slice(0, start)];
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +277,7 @@ export function createMatch(
     players,
     round: createRound(1, firstOrder, rng),
     history: [],
+    seats: firstOrder,
   };
 }
 
@@ -294,7 +300,7 @@ export function recordResult(match: Match): Match {
     return { ...match, pendingTie: { stages, contenders: stage.winners } };
   }
   if (stage.winners.length === 0 && level > 0) {
-    const left = round.order.filter((id) => round.status[id] !== 'quit');
+    const left = round.order.filter((id) => !hasLeft(round.status[id]));
     if (left.length > 1) return { ...match, pendingTie: { stages, contenders: left } };
     // Os outros desistiram: ganha quem ficou, mesmo tendo rebentado.
     stage.winners = left;
@@ -339,14 +345,15 @@ export const DOUBLE_CHANCE = 0.2;
 /** Probabilidade de uma ronda que não saiu dupla ser da água (só nas salas online). */
 export const WATER_CHANCE = 0.12;
 
-/**
- * Ordem da ronda seguinte a um resultado. `lineup` diz quem joga (por omissão, os mesmos).
- * Quem não esteve na ronda anterior (chegou agora ou volta de uma pausa) joga primeiro:
- * assim o vencedor continua em último e ninguém ganha vantagem por ter estado fora.
- */
-export function upcomingOrder(result: RoundResult, lineup: readonly string[] = result.order): string[] {
-  const joining = lineup.filter((id) => !result.order.includes(id));
-  return [...joining, ...nextOrder(result.order, result.winners).filter((id) => lineup.includes(id))];
+/** A roda com quem já tem lugar, mais quem chega agora, no fim. Partidas antigas não a tinham: usa-se a última ordem. */
+function seatsWith(match: Match, result: RoundResult, lineup: readonly string[]): string[] {
+  const seats = match.seats ?? [...new Set([...result.order, ...match.players.map((p) => p.id)])];
+  return [...seats, ...lineup.filter((id) => !seats.includes(id))];
+}
+
+/** Ordem da ronda seguinte a um resultado. `lineup` diz quem joga (por omissão, os mesmos); quem volta de uma pausa retoma o seu lugar. */
+export function upcomingOrder(match: Match, result: RoundResult, lineup: readonly string[] = result.order): string[] {
+  return nextOrder(seatsWith(match, result, lineup), result).filter((id) => lineup.includes(id));
 }
 
 /** Quem jogou a ronda atual. Num desempate, `round.order` só tem os empatados. */
@@ -367,7 +374,8 @@ export function startNextRound(match: Match, rng: Rng = Math.random, doubleChanc
   if (recorded.pendingTie) throw new GameRuleError('Há um empate por resolver: joga primeiro o desempate.');
   const result = recorded.history[recorded.history.length - 1];
   // A ordem base é a da ronda principal (o desempate só tem os empatados).
-  const order = upcomingOrder(result, lineup?.map((p) => p.id));
+  const ids = lineup?.map((p) => p.id) ?? result.order;
+  const order = upcomingOrder(recorded, result, ids);
   const round = createRound(match.round.number + 1, order, rng);
   // Nunca duas duplas seguidas: perde a graça e pesa demasiado.
   const double = doubleChance > 0 && !result.double && rng() < doubleChance;
@@ -375,6 +383,7 @@ export function startNextRound(match: Match, rng: Rng = Math.random, doubleChanc
   return {
     ...recorded,
     players: [...recorded.players, ...newcomers],
+    seats: seatsWith(recorded, result, ids),
     round: { ...round, ...(double ? { double } : {}), ...(water ? { water } : {}) },
   };
 }

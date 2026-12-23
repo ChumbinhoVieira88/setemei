@@ -8,6 +8,7 @@ export const statusLabel: Record<PlayerStatus, string> = {
   max: '7,5 — pontuação máxima',
   bust: 'Eliminado',
   quit: 'Desistiu',
+  away: 'Sem tempo',
 };
 
 export const statusShort: Record<PlayerStatus, string> = {
@@ -17,6 +18,7 @@ export const statusShort: Record<PlayerStatus, string> = {
   max: '7,5!',
   bust: 'Rebentou',
   quit: 'Desistiu',
+  away: 'Sem tempo',
 };
 
 export const suitName: Record<Suit, string> = {

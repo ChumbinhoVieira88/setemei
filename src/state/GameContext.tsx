@@ -50,8 +50,8 @@ export interface Settings {
   drinkOrders: boolean;
   /** Salas online: de vez em quando, quem perde bebe água. */
   waterRounds: boolean;
-  /** Salas online: gozar com quem demora a jogar. */
-  teaseSlow: boolean;
+  /** Salas online: quem demora a jogar perde a vez e fica em pausa. */
+  turnTimer: boolean;
   /** Salas online: frases escritas pelo grupo. Ficam neste telemóvel. */
   groupPhrases: GroupPhrases;
 }
@@ -82,7 +82,7 @@ export const defaultSettings: Settings = {
   doubleRounds: true,
   drinkOrders: true,
   waterRounds: true,
-  teaseSlow: true,
+  turnTimer: true,
   groupPhrases: { lost: [], won: [] },
 };
 

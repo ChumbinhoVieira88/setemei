@@ -3,15 +3,12 @@ import { Animated, Easing, StyleSheet, Text, useWindowDimensions, View } from 'r
 
 import type { Player } from '../../game/types';
 import { orderPhrase, quitPhrase, roundPhrase } from '../../i18n/roundPhrases';
-import type { PublicRoom } from '../../online/protocol';
+import { MOMENT_MS, type PublicRoom } from '../../online/protocol';
 import { useGame } from '../../state/GameContext';
 import { playSfx } from '../sfx';
 import { colors, fonts } from '../theme';
 import { Avatar } from './common';
 import { Confetti } from './Confetti';
-
-/** Tempo de cada frase em ecrã inteiro. Não se pode saltar: é para ler. */
-const MOMENT_MS = 5000;
 
 type Moment =
   | { key: string; kind: 'loser'; player: Player; text: string }

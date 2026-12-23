@@ -63,6 +63,7 @@ export function SeatNotes({ room, myId }: { room: PublicRoom; myId: string | nul
     !!me && room.phase === 'playing' && roundPlayers(match).includes(me.id) && ['waiting', 'playing'].includes(match.round.status[me.id]);
   const next = match.round.number + 1;
   const lines = [
+    me?.timedOut && '⏰ Acabou-se o tempo: ficaste em pausa.',
     joining.some((p) => p.id === myId) && `Já estás na sala! Jogas a partir da ronda ${next}.`,
     me?.seat === 'pause' && stillPlaying && `Pausa marcada: ainda jogas esta ronda e ficas de fora da ${next}.`,
     entering && `Na próxima ronda ${joining.length - (joining.some((p) => p.id === myId) ? 1 : 0) > 1 ? 'entram' : 'entra'} ${entering}.`,

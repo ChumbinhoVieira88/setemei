@@ -1,8 +1,8 @@
 import { makeCard, seededRng } from '../../game/deck';
 import { currentPlayerId, lossesByPlayer, ordersLeft, startNextRound } from '../../game/engine';
 import type { Card } from '../../game/types';
-import { createHostRoom, hostReducer, PRESENCE_TIMEOUT_MS, toPublic, type HostEvent, type HostRoom } from '../host';
-import { generateRoomCode, isValidRoomCode, joiningOf, newcomersOf, normalizeRoomCode, turnKeyOf, type Profile } from '../protocol';
+import { createHostRoom, hostReducer, PRESENCE_TIMEOUT_MS, toPublic, TURN_GRACE_MS, type HostEvent, type HostRoom } from '../host';
+import { generateRoomCode, isValidRoomCode, joiningOf, MOMENT_MS, newcomersOf, normalizeRoomCode, TURN_MS, turnKeyOf, type Profile } from '../protocol';
 import { createReactionGate } from '../reactions';
 
 const prof = (name: string): Profile => ({ name, avatar: '🦊', colorIndex: 0 });
@@ -221,7 +221,7 @@ describe('Desistir e pausar', () => {
     expect(last(r).winners).toEqual([x]);
   });
 
-  it('pausar: acaba a ronda, falha a seguinte sem shots e volta em primeiro', () => {
+  it('pausar: acaba a ronda, falha a seguinte sem shots e volta ao seu lugar', () => {
     let r = start('a', 'b');
     const [x, y, z] = r.match!.round.order;
     r = run(r, seat(y, 'pause'));
@@ -243,7 +243,7 @@ describe('Desistir e pausar', () => {
     r = run(r, seat(y, 'play'));
     expect(joiningOf(r).map((p) => p.id)).toEqual([y]);
     r = run(r, { t: 'host:nextRound' });
-    expect(r.match!.round.order).toEqual([y, x, z]);
+    expect(r.match!.round.order).toEqual([x, y, z]);
     expect(r.match!.players).toHaveLength(3);
   });
 
@@ -417,5 +417,90 @@ describe('Mandar beber, ronda da água e frases do grupo', () => {
       phrases: { lost: ['  olha   o Rui ', 'olha o Rui', '', 'x'.repeat(200)], won: [] },
     });
     expect(toPublic(r).match!.groupPhrases).toEqual({ lost: ['olha o Rui', 'x'.repeat(90)], won: [] });
+  });
+});
+
+describe('Tempo para jogar', () => {
+  const START = 100_000;
+  const LIMIT = TURN_MS + TURN_GRACE_MS;
+  const at = (room: HostRoom, now: number, ...events: HostEvent[]) => events.reduce((r, e) => hostReducer(r, e, now, seededRng(5)).room, room);
+  const clock: HostEvent = { t: 'host:clock' };
+  function start(...ids: string[]) {
+    const lobby = at(createHostRoom('ABCD', 'mesa', null), START, ...ids.map((id) => hello(id, id)));
+    const r = at(lobby, START, { t: 'host:start', turnTimer: true });
+    return { r, order: r.match!.round.order };
+  }
+  const seatOf = (r: HostRoom, id: string) => r.players.find((p) => p.id === id)!;
+
+  it('sem cartas ao chegar a 0: perde a ronda, fica em pausa e joga o seguinte', () => {
+    const { r, order } = start('a', 'b', 'c');
+    expect(at(r, START + LIMIT - 1, clock)).toBe(r);
+    const late = at(r, START + LIMIT, clock);
+    expect(late.match!.round.status[order[0]]).toBe('away');
+    expect(currentPlayerId(late.match!.round)).toBe(order[1]);
+    expect(seatOf(late, order[0])).toMatchObject({ seat: 'pause', timedOut: true });
+    // O seguinte tem o tempo todo.
+    expect(at(late, START + LIMIT + TURN_MS, clock)).toBe(late);
+  });
+
+  it('com cartas fica com os pontos, e cada carta recomeça o tempo', () => {
+    const { r, order } = start('a', 'b', 'c');
+    const drawn = at(rig(r, [makeCard('4', 'copas')]), START + 9000, act(r, order[0], 'draw'));
+    expect(at(drawn, START + 9000 + LIMIT - 1, clock)).toBe(drawn);
+    const late = at(drawn, START + 9000 + LIMIT, clock);
+    expect(late.match!.round.status[order[0]]).toBe('stood');
+    expect(late.match!.round.hands[order[0]]).toHaveLength(1);
+    expect(seatOf(late, order[0]).seat).toBe('pause');
+  });
+
+  it('quem já rebentou só perde a vez, sem ficar em pausa', () => {
+    const { r, order } = start('a', 'b', 'c');
+    let bust = rig(r, [makeCard('7', 'copas'), makeCard('7', 'paus')]);
+    bust = at(bust, START, act(bust, order[0], 'draw'), act(bust, order[0], 'draw'));
+    const next = at(bust, START + LIMIT, clock);
+    expect(currentPlayerId(next.match!.round)).toBe(order[1]);
+    expect(seatOf(next, order[0]).seat).toBeUndefined();
+  });
+
+  it('fica de fora até voltar e retoma o lugar na roda; conta como shot', () => {
+    let { r, order } = start('a', 'b', 'c');
+    const [x, y, z] = order;
+    r = at(r, START + LIMIT, clock);
+    r = at(r, START + 2 * LIMIT, clock);
+    // Só sobra um: ganha sem jogar.
+    expect(r.phase).toBe('results');
+    expect(r.match!.history[0].winners).toEqual([z]);
+    expect(lossesByPlayer(r.match!)).toEqual({ [x]: 1, [y]: 1, [z]: 0 });
+    r = at(r, START + 3 * LIMIT, { t: 'seat', clientId: y, secret: `s-${y}`, want: 'play' }, { t: 'host:nextRound' });
+    expect(r.match!.round.order).toEqual([y, z]);
+    expect(seatOf(r, y).timedOut).toBeUndefined();
+  });
+
+  it('a contagem espera pelas frases em ecrã inteiro e recomeça se o anfitrião esteve parado', () => {
+    const { r, order } = start('a', 'b', 'c');
+    const quit = at(r, START + 1000, { t: 'seat', clientId: order[2], secret: `s-${order[2]}`, want: 'quit' });
+    expect(toPublic(quit, START + 1000).waited).toBe(-MOMENT_MS);
+    expect(at(quit, START + 1000 + MOMENT_MS + LIMIT - 1, clock)).toBe(quit);
+    const back = at(r, START + 600_000, { t: 'host:clock', restart: true });
+    expect(toPublic(back, START + 600_000).waited).toBe(0);
+    expect(currentPlayerId(back.match!.round)).toBe(order[0]);
+  });
+
+  it('desligado, ninguém perde a vez', () => {
+    let r = at(createHostRoom('ABCD', 'mesa', null), START, hello('a', 'A'), hello('b', 'B'), { t: 'host:start' });
+    expect(at(r, START + 999_999, clock)).toBe(r);
+    expect(toPublic(r).waited).toBeUndefined();
+  });
+
+  it('num desempate, quem não joga perde-o', () => {
+    let { r, order } = start('a', 'b');
+    r = rig(r, [makeCard('5', 'copas'), makeCard('5', 'paus')]);
+    r = at(r, START, act(r, order[0], 'draw'));
+    r = at(r, START, act(r, order[0], 'stand'));
+    r = at(r, START, act(r, order[1], 'draw'));
+    r = at(r, START, act(r, order[1], 'stand'));
+    r = at(r, START, { t: 'host:tiebreak' });
+    r = at(r, START + LIMIT, clock);
+    expect(r.match!.history[0].winners).toEqual([order[1]]);
   });
 });

@@ -25,7 +25,8 @@ export type PlayerStatus =
   | 'stood' // parou voluntariamente
   | 'max' // fez exatamente 7,5 (bloqueado)
   | 'bust' // passou de 7,5 (eliminado)
-  | 'quit'; // desistiu a meio (só nas salas online)
+  | 'quit' // desistiu a meio (só nas salas online)
+  | 'away'; // deixou acabar o tempo sem pedir nenhuma carta (só nas salas online)
 
 export interface Player {
   id: string;
@@ -109,8 +110,10 @@ export interface Match {
   pendingTie?: PendingTie | null;
   /** Shots mandados beber. Só existe nas salas online com essa regra ligada. */
   orders?: DrinkOrder[];
-  /** Salas online: gozar com quem demora a jogar. */
-  teaseSlow?: boolean;
+  /** Salas online: quem demora a jogar perde a vez e fica em pausa. */
+  turnTimer?: boolean;
+  /** A roda: lugares fixos de toda a gente. Cada ronda começa a seguir a quem ganhou a anterior. */
+  seats?: string[];
   /** Fixas desde o início da partida, para todos os telemóveis escolherem a mesma frase. */
   groupPhrases?: GroupPhrases;
 }
