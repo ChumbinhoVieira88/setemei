@@ -18,6 +18,7 @@ import {
   recordResult,
   skipTurn,
   stand,
+  DEATH_CHANCE,
   DOUBLE_CHANCE,
   startNextRound,
   startTiebreak,
@@ -26,7 +27,7 @@ import {
 import type { GroupPhrases, Match, Player } from '../game/types';
 import { cleanGroupPhrases } from '../i18n/groupPhrases';
 import { avatars, playerColors } from '../ui/theme';
-import { decisionKeyOf, lineupOf, MOMENT_MS, newcomersOf, orderTargets, TURN_MS, turnKeyOf, type SeatWish, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
+import { deathRoundOf, decisionKeyOf, lineupOf, MOMENT_MS, newcomersOf, orderTargets, TURN_MS, turnKeyOf, type SeatWish, type ClientMessage, type Profile, type PublicRoom, type RoomPhase, type RoomPlayer } from './protocol';
 
 /** Sem mensagens de um jogador durante este tempo, aparece como desligado. */
 export const PRESENCE_TIMEOUT_MS = 12_000;
@@ -61,7 +62,7 @@ export type HostEvent =
   | { t: 'host:skip' }
   | { t: 'host:kick'; clientId: string }
   /** Rondas especiais: ligadas por omissão. */
-  | { t: 'host:nextRound'; doubles?: boolean; water?: boolean }
+  | { t: 'host:nextRound'; doubles?: boolean; water?: boolean; death?: boolean }
   | { t: 'host:tiebreak' }
   | { t: 'host:close' }
   | { t: 'host:profile'; profile: Profile; plays: boolean }
@@ -175,7 +176,8 @@ function withClock(before: HostRoom, room: HostRoom, now: number): HostRoom {
   const quits = room.players.filter((p) => p.quitRound !== before.players.find((b) => b.id === p.id)?.quitRound).length;
   const orders = (room.match.orders?.length ?? 0) - (before.match?.orders?.length ?? 0);
   const verdict = room.match.history.length > (before.match?.history.length ?? 0) ? 1 : 0;
-  const moments = quits + orders + verdict;
+  const death = deathRoundOf(room.match) !== null && deathRoundOf(room.match) !== deathRoundOf(before.match) ? 1 : 0;
+  const moments = quits + orders + verdict + death;
   const momentsUntil = moments > 0 ? Math.max(now, room.momentsUntil ?? 0) + moments * MOMENT_MS : room.momentsUntil;
   const next = decisionKeyOf(room) !== decisionKeyOf(before);
   if (!next && moments === 0) return room;
@@ -319,7 +321,12 @@ function reduce(room: HostRoom, event: HostEvent, now: number, rng: Rng): HostRe
 
     case 'host:nextRound': {
       if (room.phase !== 'results' || !room.match) return { room };
-      return { room: bump(room, { phase: 'playing', match: startNextRound(room.match, rng, event.doubles === false ? 0 : DOUBLE_CHANCE, lineupOf(room).map(toPlayer), event.water === false ? 0 : WATER_CHANCE) }) };
+      const chances = {
+        death: event.death === false ? 0 : DEATH_CHANCE,
+        double: event.doubles === false ? 0 : DOUBLE_CHANCE,
+        water: event.water === false ? 0 : WATER_CHANCE,
+      };
+      return { room: bump(room, { phase: 'playing', match: startNextRound(room.match, rng, chances, lineupOf(room).map(toPlayer)) }) };
     }
 
     case 'host:tiebreak': {

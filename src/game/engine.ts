@@ -204,6 +204,13 @@ export function forfeit(round: Round, playerId: string, as: 'quit' | 'away' = 'q
 // Resultados e ordem
 // ---------------------------------------------------------------------------
 
+type Special = Pick<Round, 'double' | 'water' | 'death'>;
+
+/** Só a marca da ronda especial, para passar da ronda ao resultado e ao desempate. */
+export function specialOf({ double, water, death }: Special): Special {
+  return death ? { death } : double ? { double } : water ? { water } : {};
+}
+
 export function computeResult(round: Round): RoundResult {
   if (!isRoundOver(round)) {
     throw new GameRuleError('Ainda há jogadores com turnos por concluir.');
@@ -233,8 +240,7 @@ export function computeResult(round: Round): RoundResult {
     ranking: [...valid, ...busted, ...quitters],
     winners,
     busted: busted.map((e) => e.playerId),
-    ...(round.double ? { double: true } : {}),
-    ...(round.water ? { water: true } : {}),
+    ...specialOf(round),
   };
 }
 
@@ -336,14 +342,33 @@ export function startTiebreak(match: Match, rng: Rng = Math.random): Match {
   const tie = match.pendingTie;
   if (!tie) throw new GameRuleError('Não há nenhum empate por resolver.');
   const round = createRound(match.round.number, tie.contenders, rng, tie.stages.length);
-  const { double, water } = tie.stages[0];
-  return { ...match, round: { ...round, ...(double ? { double } : {}), ...(water ? { water } : {}) } };
+  return { ...match, round: { ...round, ...specialOf(tie.stages[0]) } };
 }
 
 /** Probabilidade de uma ronda (a partir da 2.ª) ser dupla, quando a opção está ligada. */
 export const DOUBLE_CHANCE = 0.2;
 /** Probabilidade de uma ronda que não saiu dupla ser da água (só nas salas online). */
 export const WATER_CHANCE = 0.12;
+/** Probabilidade de uma ronda ser da morte, a partir da 10.ª. É a mais rara e sorteia-se primeiro. */
+export const DEATH_CHANCE = 0.05;
+export const DEATH_FROM_ROUND = 10;
+
+/** Probabilidade de cada ronda especial. Sem valor = desligada. */
+export interface SpecialChances {
+  death?: number;
+  double?: number;
+  water?: number;
+}
+
+/** Sorteia no máximo uma ronda especial, nunca igual à anterior: perde a graça e pesa demasiado. */
+function drawSpecial(chances: SpecialChances, number: number, last: Special, rng: Rng): Special {
+  for (const kind of ['death', 'double', 'water'] as const) {
+    if (kind === 'death' && number < DEATH_FROM_ROUND) continue;
+    const chance = chances[kind] ?? 0;
+    if (chance > 0 && !last[kind] && rng() < chance) return { [kind]: true };
+  }
+  return {};
+}
 
 /** A roda com quem já tem lugar, mais quem chega agora, no fim. Partidas antigas não a tinham: usa-se a última ordem. */
 function seatsWith(match: Match, result: RoundResult, lineup: readonly string[]): string[] {
@@ -364,7 +389,7 @@ export function roundPlayers(match: Match): string[] {
 }
 
 /** Começa a ronda seguinte com a nova ordem (vencedor em último). `lineup` diz quem a joga; por omissão, os mesmos. */
-export function startNextRound(match: Match, rng: Rng = Math.random, doubleChance = 0, lineup?: Player[], waterChance = 0): Match {
+export function startNextRound(match: Match, rng: Rng = Math.random, chances: SpecialChances = {}, lineup?: Player[]): Match {
   const known = new Set(match.players.map((p) => p.id));
   const newcomers = (lineup ?? []).filter((p) => !known.has(p.id));
   if (match.players.length + newcomers.length > MAX_PLAYERS) {
@@ -377,14 +402,11 @@ export function startNextRound(match: Match, rng: Rng = Math.random, doubleChanc
   const ids = lineup?.map((p) => p.id) ?? result.order;
   const order = upcomingOrder(recorded, result, ids);
   const round = createRound(match.round.number + 1, order, rng);
-  // Nunca duas duplas seguidas: perde a graça e pesa demasiado.
-  const double = doubleChance > 0 && !result.double && rng() < doubleChance;
-  const water = !double && waterChance > 0 && !result.water && rng() < waterChance;
   return {
     ...recorded,
     players: [...recorded.players, ...newcomers],
     seats: seatsWith(recorded, result, ids),
-    round: { ...round, ...(double ? { double } : {}), ...(water ? { water } : {}) },
+    round: { ...round, ...drawSpecial(chances, round.number, result, rng) },
   };
 }
 
@@ -437,7 +459,7 @@ export function unseenCards(round: Pick<Round, 'hands'>): Card[] {
 }
 
 /**
- * Shots por jogador: 1 por derrota (2 nas duplas, 0 nas da água) mais os que lhe mandaram beber.
+ * Shots por jogador: 1 por derrota (2 nas duplas, 0 nas da água, 1 dos fortes nas da morte) mais os que lhe mandaram beber.
  * Rondas sem vencedor contam como derrota para todos; quem ganha a ronda não bebe. Quem entrou a meio não paga as rondas em que não estava.
  */
 export function lossesByPlayer(match: Match): Record<string, number> {

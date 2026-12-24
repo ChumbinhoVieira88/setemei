@@ -404,11 +404,11 @@ describe('Mandar beber, ronda da água e frases do grupo', () => {
     while (r.phase === 'playing') r = run(r, { t: 'host:skip' });
     expect(r.match!.history[0].water).toBe(true);
     expect(lossesByPlayer(r.match!)).toEqual({ [x]: 0, [y]: 0, [z]: 0 });
-    expect(startNextRound(r.match!, () => 0, 0, undefined, 1).round.water).toBeUndefined();
+    expect(startNextRound(r.match!, () => 0, { water: 1 }).round.water).toBeUndefined();
     const dry = { ...r.match!, history: [{ ...r.match!.history[0], water: undefined }] };
-    expect(startNextRound(dry, () => 0, 0, undefined, 1).round.water).toBe(true);
-    expect(startNextRound(dry, () => 0, 1, undefined, 1).round).toMatchObject({ double: true });
-    expect(startNextRound(dry, () => 0, 1, undefined, 1).round.water).toBeUndefined();
+    expect(startNextRound(dry, () => 0, { water: 1 }).round.water).toBe(true);
+    expect(startNextRound(dry, () => 0, { double: 1, water: 1 }).round).toMatchObject({ double: true });
+    expect(startNextRound(dry, () => 0, { double: 1, water: 1 }).round.water).toBeUndefined();
   });
 
   it('as frases do grupo entram limpas e chegam aos outros telemóveis', () => {
@@ -484,6 +484,21 @@ describe('Tempo para jogar', () => {
     const back = at(r, START + 600_000, { t: 'host:clock', restart: true });
     expect(toPublic(back, START + 600_000).waited).toBe(0);
     expect(currentPlayerId(back.match!.round)).toBe(order[0]);
+  });
+
+  it('a ronda da morte é anunciada em ecrã inteiro e a contagem espera', () => {
+    let { r } = start('a', 'b');
+    r = { ...r, match: { ...r.match!, round: { ...r.match!.round, number: 9 } } };
+    r = at(r, START + LIMIT, clock);
+    expect(r.phase).toBe('results');
+    r = at(r, START + 60_000, { t: 'seat', clientId: r.match!.history[0].order[0], secret: `s-${r.match!.history[0].order[0]}`, want: 'play' });
+    const always = () => 0;
+    const death = hostReducer(r, { t: 'host:nextRound' }, START + 60_000, always).room;
+    expect(death.match!.round.death).toBe(true);
+    expect(toPublic(death, START + 60_000).waited).toBe(-MOMENT_MS);
+    const off = hostReducer(r, { t: 'host:nextRound', death: false }, START + 60_000, always).room;
+    expect(off.match!.round.death).toBeUndefined();
+    expect(toPublic(off, START + 60_000).waited).toBe(0);
   });
 
   it('desligado, ninguém perde a vez', () => {

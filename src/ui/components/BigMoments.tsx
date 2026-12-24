@@ -3,7 +3,7 @@ import { Animated, Easing, StyleSheet, Text, useWindowDimensions, View } from 'r
 
 import type { Player } from '../../game/types';
 import { orderPhrase, quitPhrase, roundPhrase } from '../../i18n/roundPhrases';
-import { MOMENT_MS, type PublicRoom } from '../../online/protocol';
+import { deathRoundOf, MOMENT_MS, type PublicRoom } from '../../online/protocol';
 import { useGame } from '../../state/GameContext';
 import { playSfx } from '../sfx';
 import { colors, fonts } from '../theme';
@@ -12,18 +12,19 @@ import { Confetti } from './Confetti';
 
 type Moment =
   | { key: string; kind: 'loser'; player: Player; text: string }
-  | { key: string; kind: 'verdict'; won: boolean; shots: number; text: string }
+  | { key: string; kind: 'verdict'; won: boolean; shots: number; death: boolean; text: string }
+  | { key: string; kind: 'death' }
   | { key: string; kind: 'order'; player: Player; text: string };
 
 /**
  * Momentos em ecrã inteiro: quem desistiu (em todos os telemóveis), a frase de cada um no
- * fim da ronda e quem te mandou beber. Um de cada vez. Compara com o estado anterior da sala, por isso recarregar
+ * fim da ronda, quem te mandou beber e o anúncio da ronda da morte. Um de cada vez. Compara com o estado anterior da sala, por isso recarregar
  * a página não repete momentos antigos.
  */
 export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: string | null }) {
   const { state } = useGame();
   const [queue, setQueue] = useState<Moment[]>([]);
-  const seen = useRef<{ matchId: string; rounds: number; orders: number; quits: Map<string, number | undefined> } | null>(null);
+  const seen = useRef<{ matchId: string; rounds: number; orders: number; death: number | null; quits: Map<string, number | undefined> } | null>(null);
 
   useEffect(() => {
     const match = room?.match;
@@ -33,7 +34,7 @@ export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: stri
     }
     const before = seen.current;
     const orders = match.orders ?? [];
-    seen.current = { matchId: match.id, rounds: match.history.length, orders: orders.length, quits: new Map(room.players.map((p) => [p.id, p.quitRound])) };
+    seen.current = { matchId: match.id, rounds: match.history.length, orders: orders.length, death: deathRoundOf(match), quits: new Map(room.players.map((p) => [p.id, p.quitRound])) };
     if (!before || before.matchId !== match.id) return;
 
     const fresh: Moment[] = [];
@@ -51,6 +52,8 @@ export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: stri
       const quit = room.players.find((p) => p.id === myId)?.quitRound === match.round.number;
       if (phrase && !quit) fresh.push({ key: `round:${match.round.number}`, kind: 'verdict', ...phrase });
     }
+    const death = deathRoundOf(match);
+    if (death !== null && death !== before.death) fresh.push({ key: `death:${death}`, kind: 'death' });
     if (fresh.length > 0) setQueue((q) => [...q, ...fresh]);
   }, [room, myId]);
 
@@ -68,8 +71,8 @@ export function BigMoments({ room, myId }: { room: PublicRoom | null; myId: stri
   return <MomentView key={moment.key} moment={moment} confetti={state.settings.sounds} />;
 }
 
-export function verdictIcon({ won, shots }: { won: boolean; shots: number }): string {
-  return won ? '😮‍💨' : shots === 0 ? '💧' : '🥃'.repeat(shots);
+export function verdictIcon({ won, shots, death }: { won: boolean; shots: number; death: boolean }): string {
+  return won ? '😮‍💨' : death ? '☠️' : shots === 0 ? '💧' : '🥃'.repeat(shots);
 }
 
 function MomentView({ moment, confetti }: { moment: Moment; confetti: boolean }) {
@@ -78,22 +81,22 @@ function MomentView({ moment, confetti }: { moment: Moment; confetti: boolean })
   const enter = useRef(new Animated.Value(0)).current;
   const shake = useRef(new Animated.Value(0)).current;
   const time = useRef(new Animated.Value(1)).current;
-  const loser = moment.kind === 'loser';
+  const shaking = moment.kind === 'loser' || moment.kind === 'death';
 
   useEffect(() => {
     Animated.spring(enter, { toValue: 1, friction: 4, tension: 70, useNativeDriver: true }).start();
     Animated.timing(time, { toValue: 0, duration: MOMENT_MS, easing: Easing.linear, useNativeDriver: true }).start();
-    if (!loser) return;
+    if (!shaking) return;
     const wobble = Animated.loop(
       Animated.sequence([1, -1].map((toValue) => Animated.timing(shake, { toValue, duration: 140, easing: Easing.inOut(Easing.quad), useNativeDriver: true }))),
     );
     wobble.start();
     return () => wobble.stop();
-  }, [enter, shake, time, loser]);
+  }, [enter, shake, time, shaking]);
 
   const won = moment.kind === 'verdict' && moment.won;
   return (
-    <View style={[StyleSheet.absoluteFill, styles.full, won ? styles.won : styles.lost]} accessibilityLiveRegion="assertive">
+    <View style={[StyleSheet.absoluteFill, styles.full, won ? styles.won : moment.kind === 'death' || (moment.kind === 'verdict' && moment.death) ? styles.death : styles.lost]} accessibilityLiveRegion="assertive">
       <Animated.View style={[styles.center, { transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] }]}>
         {moment.kind === 'loser' ? (
           <>
@@ -111,6 +114,12 @@ function MomentView({ moment, confetti }: { moment: Moment; confetti: boolean })
               LOSEEEER
             </Animated.Text>
             <Text style={styles.sub}>{moment.text}</Text>
+          </>
+        ) : moment.kind === 'death' ? (
+          <>
+            <Animated.Text style={[styles.skull, { transform: [{ rotate: shake.interpolate({ inputRange: [-1, 1], outputRange: ['-6deg', '6deg'] }) }] }]}>☠️</Animated.Text>
+            <Text style={[styles.loser, styles.deathTitle, { fontSize: column / 5.4 }]}>RONDA DA MORTE</Text>
+            <Text style={styles.sub}>Quem perder bebe o shot mais forte da mesa.</Text>
           </>
         ) : moment.kind === 'order' ? (
           <>
@@ -135,6 +144,9 @@ const styles = StyleSheet.create({
   full: { alignItems: 'center', justifyContent: 'center', padding: 20, overflow: 'hidden' },
   won: { backgroundColor: '#14301A' },
   lost: { backgroundColor: '#3A0D17' },
+  death: { backgroundColor: '#000' },
+  skull: { fontSize: 130 },
+  deathTitle: { color: colors.red, textAlign: 'center' },
   center: { alignItems: 'center', gap: 18, maxWidth: 520, width: '100%' },
   icon: { fontSize: 96 },
   phrase: { color: colors.text, fontFamily: fonts.brand, fontSize: 46, lineHeight: 54, fontWeight: '800', textAlign: 'center' },

@@ -9,7 +9,9 @@ import {
   isRoundOver,
   recordResult,
   stand,
+  DEATH_CHANCE,
   DOUBLE_CHANCE,
+  specialOf,
   startNextRound,
   settleWalkover,
   startTiebreak,
@@ -46,6 +48,8 @@ export interface Settings {
   sounds: boolean;
   /** De vez em quando uma ronda vale a dobrar (quem perde bebe 2). */
   doubleRounds: boolean;
+  /** Muito de vez em quando, quem perde bebe o shot mais forte da mesa. */
+  deathRounds: boolean;
   /** Salas online: quem faz 7,5 certos manda alguém beber. */
   drinkOrders: boolean;
   /** Salas online: de vez em quando, quem perde bebe água. */
@@ -80,6 +84,7 @@ export const defaultSettings: Settings = {
   haptics: true,
   sounds: true,
   doubleRounds: true,
+  deathRounds: true,
   drinkOrders: true,
   waterRounds: true,
   turnTimer: true,
@@ -179,14 +184,14 @@ export function reducer(state: AppState, action: Action): AppState {
         return { ...state, match: recordResult(state.match), screen: 'results' };
       case 'NEXT_ROUND':
         if (!state.match || !isRoundOver(state.match.round)) return state;
-        return { ...state, match: startNextRound(state.match, Math.random, state.settings.doubleRounds ? DOUBLE_CHANCE : 0), screen: 'table' };
+        return { ...state, match: startNextRound(state.match, Math.random, { death: state.settings.deathRounds ? DEATH_CHANCE : 0, double: state.settings.doubleRounds ? DOUBLE_CHANCE : 0 }), screen: 'table' };
       case 'START_TIEBREAK':
         if (!state.match?.pendingTie || !isRoundOver(state.match.round)) return state;
         return { ...state, match: startTiebreak(state.match), screen: 'table' };
       case 'RESTART_ROUND':
         return withRound(state, (m) => ({
           ...m,
-          round: { ...createRound(m.round.number, m.round.order, Math.random, m.round.tiebreak ?? 0), ...(m.round.double ? { double: true } : {}) },
+          round: { ...createRound(m.round.number, m.round.order, Math.random, m.round.tiebreak ?? 0), ...specialOf(m.round) },
         }));
       case 'FINISH_MATCH':
         if (!state.match) return state;

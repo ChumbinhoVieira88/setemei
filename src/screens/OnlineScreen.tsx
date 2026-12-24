@@ -188,7 +188,7 @@ function OnlineRoom() {
                       label={lineupOf(room).length < MIN_PLAYERS ? 'Faltam jogadores' : 'Nova ronda'}
                       disabled={lineupOf(room).length < MIN_PLAYERS}
                       style={{ flex: 1.6 }}
-                      onPress={() => online.host({ t: 'host:nextRound', doubles: state.settings.doubleRounds, water: state.settings.waterRounds })}
+                      onPress={() => online.host({ t: 'host:nextRound', doubles: state.settings.doubleRounds, water: state.settings.waterRounds, death: state.settings.deathRounds })}
                     />
                   )}
                 </View>
@@ -476,7 +476,7 @@ function OnlineTable({ room, isHost, myId, onLeave }: { room: PublicRoom; isHost
         </Pressable>
         <Text style={styles.roundTitle}>
           {round.tiebreak ? `Desempate${round.tiebreak > 1 ? ` ${round.tiebreak}` : ''}` : `Ronda ${round.number}`}
-          {round.double ? ' · 🥃🥃' : round.water ? ' · 💧 água' : ''}
+          {round.death ? ' · ☠️ morte' : round.double ? ' · 🥃🥃' : round.water ? ' · 💧 água' : ''}
         </Text>
         <InviteButton code={room.code} />
       </View>

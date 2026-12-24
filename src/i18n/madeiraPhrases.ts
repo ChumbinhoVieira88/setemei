@@ -132,6 +132,14 @@ export const madeiraPhrases: Record<PhraseKind, readonly string[]> = {
     'Isto não é Brisa, mas também hidrata.',
     'Ah rapaaaaz, água!',
   ],
+  death: [
+    'Ah rapaaaaz, foi bom conhecer-te!',
+    'Estepilha! Logo a ronda da morte?',
+    'Ao pé disto, a poncha é sumo.',
+    'Agarra-te às orelhas e bebe.',
+    'Depois deste nem acertas com o Funchal.',
+    'Vais azougar, mas com estilo.',
+  ],
   slow: [
     'Estás à espera do horário?',
     'Estás num calhau? Joga!',

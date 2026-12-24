@@ -27,6 +27,12 @@ export function SettingsScreen() {
         value={s.doubleRounds}
         onChange={(v) => set({ doubleRounds: v })}
       />
+      <Toggle
+        label="Rondas da morte ☠️"
+        description="A mais rara: cerca de 1 em cada 20, só a partir da ronda 10. Quem perde bebe o shot mais forte que houver na mesa."
+        value={s.deathRounds}
+        onChange={(v) => set({ deathRounds: v })}
+      />
       {Platform.OS !== 'web' && (
         <Toggle label="Vibração" description="Pequena vibração ao pedir carta, fazer 7,5 ou rebentar." value={s.haptics} onChange={(v) => set({ haptics: v })} />
       )}

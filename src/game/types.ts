@@ -52,6 +52,8 @@ export interface Round {
   double?: boolean;
   /** Ronda da água: quem perde bebe água e não conta como shot. */
   water?: boolean;
+  /** Ronda da morte: quem perde bebe o shot mais forte que houver na mesa. */
+  death?: boolean;
 }
 
 /** Quem faz 7,5 certos manda alguém beber um shot. */
@@ -89,6 +91,8 @@ export interface RoundResult {
   double?: boolean;
   /** Ronda da água: quem perde bebe água e não conta como shot. */
   water?: boolean;
+  /** Ronda da morte: quem perde bebe o shot mais forte que houver na mesa. */
+  death?: boolean;
   /** Só no resultado final: os desempates jogados, por ordem. A ronda principal é este próprio resultado. */
   tiebreaks?: RoundResult[];
 }

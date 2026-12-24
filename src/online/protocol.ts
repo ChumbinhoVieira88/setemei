@@ -126,6 +126,11 @@ export function newcomersOf<P extends Player>(room: { players: P[]; match: Match
   return room.players.filter((p) => !playing.has(p.id));
 }
 
+/** Número da ronda da morte a decorrer, ou null. É anunciada em todos os telemóveis (o desempate não repete o anúncio). */
+export function deathRoundOf(match: Match | null): number | null {
+  return match?.round.death ? match.round.number : null;
+}
+
 /** Identifica uma decisão dentro do turno: muda a cada carta, e o tempo recomeça. */
 export function decisionKeyOf(room: { phase: RoomPhase; match: Match | null }): string | null {
   if (room.phase !== 'playing' || !room.match) return null;

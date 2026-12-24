@@ -8,6 +8,7 @@ import {
   computeResult,
   createMatch,
   createRound,
+  DEATH_CHANCE,
   drawCard,
   GameRuleError,
   isRoundOver,
@@ -418,7 +419,7 @@ describe('Ronda dupla', () => {
   const always = () => 0; // rng que devolve sempre 0 → abaixo de qualquer probabilidade
   function playRound(m: Match, handsInOrder: Card[][]) {
     let r = riggedRound(m.round.order, handsInOrder.flat());
-    r = { ...r, number: m.round.number, tiebreak: m.round.tiebreak, double: m.round.double };
+    r = { ...r, number: m.round.number, tiebreak: m.round.tiebreak, double: m.round.double, death: m.round.death };
     for (const hand of handsInOrder) {
       for (let i = 0; i < hand.length; i++) r = drawCard(r);
       const id = r.order[r.currentIndex];
@@ -430,13 +431,13 @@ describe('Ronda dupla', () => {
   it('com a opção desligada nunca há rondas duplas', () => {
     let m = createMatch(players(2), ['p1', 'p2'], seededRng(1));
     m = playRound(m, [[c('7')], [c('5')]]);
-    expect(startNextRound(m, always, 0).round.double).toBeUndefined();
+    expect(startNextRound(m, always).round.double).toBeUndefined();
   });
 
   it('quem perde uma ronda dupla bebe 2; nunca há duas duplas seguidas; o desempate herda a dupla', () => {
     let m = createMatch(players(2), ['p1', 'p2'], seededRng(1));
     m = playRound(m, [[c('7')], [c('5')]]);
-    m = startNextRound(m, always, 0.2);
+    m = startNextRound(m, always, { double: 0.2 });
     expect(m.round.double).toBe(true);
     // empate a 7 → desempate continua a ser duplo
     m = playRound(m, [[c('7', 'paus')], [c('7', 'ouros')]]);
@@ -447,7 +448,45 @@ describe('Ronda dupla', () => {
     expect(m.history[1].double).toBe(true);
     // ronda 1: p2 perde (1); ronda 2 (dupla, ordem p2,p1): p2 ganha o desempate, p1 bebe 2
     expect(lossesByPlayer(m)).toEqual({ p1: 2, p2: 1 });
-    expect(startNextRound(m, always, 0.2).round.double).toBeUndefined();
+    expect(startNextRound(m, always, { double: 0.2 }).round.double).toBeUndefined();
+  });
+
+  const atRound = (m: Match, number: number): Match => ({ ...m, round: { ...m.round, number } });
+
+  it('ronda da morte: um só shot, não se junta à dupla, passa ao desempate e nunca sai duas vezes seguidas', () => {
+    const all = { death: 0.05, double: 0.2, water: 0.12 };
+    let m = createMatch(players(2), ['p1', 'p2'], seededRng(1));
+    m = playRound(atRound(m, 9), [[c('7')], [c('5')]]);
+    m = startNextRound(m, always, all);
+    expect(m.round.death).toBe(true);
+    expect(m.round.double).toBeUndefined();
+    m = playRound(m, [[c('7', 'paus')], [c('7', 'ouros')]]);
+    m = startTiebreak(m, seededRng(5));
+    expect(m.round.death).toBe(true);
+    m = playRound(m, [[c('6')], [c('5')]]);
+    expect(m.history[1].death).toBe(true);
+    expect(lossesByPlayer(m)).toEqual({ p1: 1, p2: 1 });
+    const after = startNextRound(m, always, all).round;
+    expect(after.death).toBeUndefined();
+    expect(after.double).toBe(true);
+  });
+
+  it('a ronda da morte só pode sair a partir da ronda 10', () => {
+    const next = (number: number) => {
+      const m = createMatch(players(2), ['p1', 'p2'], seededRng(1));
+      return startNextRound(playRound(atRound(m, number - 1), [[c('7')], [c('5')]]), always, { death: 0.05 }).round;
+    };
+    expect([2, 9, 10, 11].map((n) => [next(n).number, !!next(n).death])).toEqual([[2, false], [9, false], [10, true], [11, true]]);
+  });
+
+  it('a ronda da morte sai cerca de 5% das vezes', () => {
+    let m = createMatch(players(2), ['p1', 'p2'], seededRng(1));
+    m = playRound(atRound(m, 9), [[c('7')], [c('5')]]);
+    const rng = seededRng(77);
+    let deaths = 0;
+    for (let i = 0; i < 4000; i++) if (startNextRound(m, rng, { death: DEATH_CHANCE, double: 0.2 }).round.death) deaths++;
+    expect(deaths / 4000).toBeGreaterThan(0.035);
+    expect(deaths / 4000).toBeLessThan(0.065);
   });
 });
 

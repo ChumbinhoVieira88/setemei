@@ -112,6 +112,11 @@ export function ResultsView({
       }
     >
       {banner}
+      {result.death && (
+        <View style={[styles.doubleBanner, styles.deathBanner]}>
+          <Text style={styles.doubleText}>☠️ Ronda da morte: quem perdeu bebe o shot mais forte da mesa</Text>
+        </View>
+      )}
       {result.double && (
         <View style={styles.doubleBanner}>
           <Text style={styles.doubleText}>🥃🥃 Ronda dupla: quem perdeu bebe 2 shots</Text>
@@ -305,8 +310,9 @@ const styles = StyleSheet.create({
     borderColor: colors.bordeauxBright,
     alignItems: 'center',
   },
+  deathBanner: { backgroundColor: '#000', borderColor: colors.red },
   waterBanner: { backgroundColor: '#0E2433', borderColor: '#4FB3E8' },
-  doubleText: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  doubleText: { textAlign: 'center', color: colors.text, fontSize: 14, fontWeight: '700' },
   hero: {
     alignItems: 'center',
     paddingVertical: 22,
