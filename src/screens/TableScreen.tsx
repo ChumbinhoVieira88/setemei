@@ -89,6 +89,7 @@ export function TableScreen() {
       </Pressable>
       <Text style={styles.roundTitle}>
         {round.tiebreak ? `Desempate${round.tiebreak > 1 ? ` ${round.tiebreak}` : ''}` : `Ronda ${round.number}`}
+        {round.death ? <Text style={styles.doubleTag}> · ☠️ Morte</Text> : null}
         {round.double ? <Text style={styles.doubleTag}> · 🥃🥃 Dupla</Text> : null}
       </Text>
       <Pressable onPress={() => setConfirm('restart')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Reiniciar ronda">
@@ -190,11 +191,14 @@ function Handoff({ match, player, sounds, onStart }: { match: Match; player: Pla
   const { round } = match;
   const fade = useRef(new Animated.Value(0)).current;
   const armed = useArmed(450);
-  // A ronda dupla é anunciada a abrir, no ecrã do primeiro jogador.
-  const announceDouble = !!match.round.double && match.round.currentIndex === 0;
+  // As rondas especiais são anunciadas a abrir, no ecrã do primeiro jogador.
+  const first = match.round.currentIndex === 0;
+  const announceDouble = !!match.round.double && first;
+  const announceDeath = !!match.round.death && first;
   useEffect(() => {
     Animated.timing(fade, { toValue: 1, duration: 260, useNativeDriver: true }).start();
     if (announceDouble) playSfx('double', sounds);
+    if (announceDeath) playSfx('bust', sounds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fade]);
 
@@ -231,6 +235,12 @@ function Handoff({ match, player, sounds, onStart }: { match: Match; player: Pla
                 ? 'fez 7,5!'
                 : `parou com ${formatHalves(prevHalves)}`}
           </Text>
+        )}
+        {announceDeath && (
+          <View style={[styles.doubleCard, styles.deathCard]}>
+            <Text style={styles.doubleTitle}>☠️ Ronda da morte!</Text>
+            <Text style={styles.doubleSub}>Quem perder bebe o shot mais forte da mesa.</Text>
+          </View>
         )}
         {announceDouble && (
           <View style={styles.doubleCard}>
@@ -276,6 +286,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#2A0F15',
     gap: 2,
   },
+  deathCard: { backgroundColor: '#000', borderColor: colors.red },
   doubleTitle: { color: colors.text, fontFamily: fonts.brand, fontSize: 26, fontWeight: '800' },
   doubleSub: { color: colors.textMuted, fontSize: 14 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 8, paddingBottom: 4 },

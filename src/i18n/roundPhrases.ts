@@ -634,6 +634,30 @@ export const roundPhrases = {
     'Uma derrota com zero calorias.',
     'Rega-te, a ver se cresce algum jeito.',
   ],
+  death: [
+    'Vai buscar a garrafa que ninguém quer abrir.',
+    'O mais forte da mesa. Até ao fim.',
+    'Foi bom conhecer-te.',
+    'Despede-te das sobrancelhas.',
+    'Isto não é um shot, é um exorcismo.',
+    'Respira fundo. Vai ser a última vez hoje.',
+    'A morte passou e perguntou por ti.',
+    'Escolhe já a música do funeral.',
+    'Cheira primeiro. Depois arrepende-te.',
+    'Uma em cada vinte, e tinhas logo de perder esta.',
+    'O teu fígado já escreveu o testamento.',
+    'Esta garrafa também serve para tirar tinta.',
+    'Bebe, que nós contamos à tua família.',
+    'Era a única ronda que não podias perder.',
+    'Queima ao entrar e queima ao sair.',
+    'Olha a luz ao fundo do copo.',
+    'Descansa em paz. Mas primeiro bebe.',
+    'Até a garrafa tem pena de ti.',
+    'Um minuto de silêncio. Agora bebe.',
+    'Vais ver o além e voltar com azia.',
+    'Hoje conheces os teus antepassados.',
+    'Este desentope canos. Boa sorte.',
+  ],
   slow: [
     'A carta não morde.',
     'Estás a jogar ou a rezar?',
@@ -672,6 +696,7 @@ function kindFor(result: RoundResult, playerId: string): PhraseKind {
   const status = result.ranking.find((e) => e.playerId === playerId)?.status;
   if (status === 'quit') return 'quit';
   if (status === 'away') return 'pause';
+  if (result.death) return 'death';
   if (result.water) return 'water';
   if (result.double) return 'double';
   return result.busted.includes(playerId) ? 'bust' : 'lost';
@@ -765,17 +790,18 @@ export function quitPhrase(matchId: string, playerId: string, round: number): st
  * as que já saíram a toda a gente. Como todos os telemóveis têm o mesmo histórico, chegam à
  * mesma conta sem trocar mensagens, e nenhuma frase se repete até a lista dar a volta.
  */
-export function roundPhrase(match: PhraseMatch, playerId: string): { text: string; won: boolean; shots: number } | null {
+export function roundPhrase(match: PhraseMatch, playerId: string): { text: string; won: boolean; shots: number; death: boolean } | null {
   const result = match.history.at(-1);
   if (!result?.order.includes(playerId)) return null;
   const kind = kindFor(result, playerId);
+  const death = !!result.death;
   const shotsLost = result.water ? 0 : result.double ? 2 : 1;
-  if (kind === 'quit') return { text: quitPhrase(match.id, playerId, result.number), won: false, shots: shotsLost };
+  if (kind === 'quit') return { text: quitPhrase(match.id, playerId, result.number), won: false, shots: shotsLost, death };
   const won = kind === 'won' || kind === 'walkover';
-  const own = kind === 'water' || kind === 'pause' ? null : groupPhrase(match, result, playerId, won);
-  if (own) return { text: own, won, shots: won ? 0 : shotsLost };
+  const own = kind === 'water' || kind === 'pause' || kind === 'death' ? null : groupPhrase(match, result, playerId, won);
+  if (own) return { text: own, won, shots: won ? 0 : shotsLost, death };
   const used = countBefore(match, result, playerId, [kind]);
   const total = roundPhrases[kind].length + madeiraPhrases[kind].length;
   const order = phraseOrder(kind, rngFrom(`${match.id}:${kind}:${Math.floor(used / total)}`));
-  return { text: order[used % total], won, shots: won ? 0 : shotsLost };
+  return { text: order[used % total], won, shots: won ? 0 : shotsLost, death };
 }

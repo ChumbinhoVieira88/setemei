@@ -84,6 +84,12 @@ describe('frases do fim da ronda', () => {
     expect(groupPhrases.lost).toContain(seen[3]);
   });
 
+  it('a ronda da morte tem frases próprias, mesmo havendo frases do grupo', () => {
+    const p = roundPhrase({ id: 'm', history: [result(2, { death: true })], groupPhrases: { lost: ['uma'], won: [] } }, 'a')!;
+    expect(list('death')).toContain(p.text);
+    expect(p).toMatchObject({ shots: 1, death: true });
+  });
+
   it('na ronda da água a frase é de água e não há shots', () => {
     const water = roundPhrase({ id: 'm', history: [result(1, { water: true })], groupPhrases: { lost: ['uma'], won: [] } }, 'a')!;
     expect(list('water')).toContain(water.text);
